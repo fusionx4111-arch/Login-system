@@ -4,11 +4,15 @@ import { findOrCreateUser } from '@/lib/db';
 import { signSessionToken } from '@/lib/crypto';
 import { GoogleAuthRequest } from '@/lib/types';
 
-const googleClientId = process.env.GOOGLE_CLIENT_ID;
-const client = googleClientId ? new OAuth2Client(googleClientId) : null;
-
 export async function POST(req: NextRequest) {
   try {
+    const googleClientId = (
+      process.env.GOOGLE_CLIENT_ID ||
+      process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ||
+      ''
+    ).trim();
+
+    const client = googleClientId ? new OAuth2Client(googleClientId) : null;
     const body: GoogleAuthRequest = await req.json();
     const { credential, demoUser } = body;
 

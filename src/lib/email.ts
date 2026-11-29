@@ -48,11 +48,15 @@ export function getRecentDevMessages() {
  * Send 6-digit OTP to Email using Nodemailer (or fallback dev logger)
  */
 export async function sendOtpEmail(to: string, otp: string): Promise<EmailSendResult> {
-  const smtpHost = process.env.SMTP_HOST;
+  let smtpHost = process.env.SMTP_HOST?.trim();
+  // Auto-correct common typo 'smpt.gmail.com' -> 'smtp.gmail.com'
+  if (smtpHost === 'smpt.gmail.com') {
+    smtpHost = 'smtp.gmail.com';
+  }
   const smtpPort = process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT, 10) : 587;
-  const smtpUser = process.env.SMTP_USER;
-  const smtpPass = process.env.SMTP_PASS;
-  const emailFrom = process.env.EMAIL_FROM || '"AuthPulse Security" <security@authpulse.io>';
+  const smtpUser = process.env.SMTP_USER?.trim();
+  const smtpPass = process.env.SMTP_PASS ? process.env.SMTP_PASS.replace(/\s+/g, '').trim() : undefined;
+  const emailFrom = process.env.EMAIL_FROM || (smtpUser ? `"AuthPulse Security" <${smtpUser}>` : '"AuthPulse Security" <security@authpulse.io>');
 
   logDevMessage(to, 'email', otp);
   console.log(`\n======================================================`);
@@ -70,15 +74,26 @@ export async function sendOtpEmail(to: string, otp: string): Promise<EmailSendRe
   }
 
   try {
-    const transporter = nodemailer.createTransport({
-      host: smtpHost,
-      port: smtpPort,
-      secure: smtpPort === 465,
-      auth: {
-        user: smtpUser,
-        pass: smtpPass,
-      },
-    });
+    const isGmail = smtpHost.includes('gmail.com');
+    const transporter = nodemailer.createTransport(
+      isGmail
+        ? {
+            service: 'gmail',
+            auth: {
+              user: smtpUser,
+              pass: smtpPass,
+            },
+          }
+        : {
+            host: smtpHost,
+            port: smtpPort,
+            secure: smtpPort === 465,
+            auth: {
+              user: smtpUser,
+              pass: smtpPass,
+            },
+          }
+    );
 
     const htmlContent = `
       <!DOCTYPE html>
