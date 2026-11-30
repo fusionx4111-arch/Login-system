@@ -94,7 +94,6 @@ export async function POST(req: NextRequest) {
       message: `A 6-digit verification code has been sent to ${cleanIdentifier}`,
       expiresIn: Math.floor((expiresAt - Date.now()) / 1000),
       retryAfter: 30, // 30 seconds countdown for resend
-      devOtp: sendResult.devOtp, // Available in dev environment
     });
   } catch (err: unknown) {
     console.error('Error in send-otp:', err);

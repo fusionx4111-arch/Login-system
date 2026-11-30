@@ -68,5 +68,4 @@ export interface AuthResponse {
   token?: string;
   expiresIn?: number;
   retryAfter?: number;
-  devOtp?: string; // only in dev mode if enabled
 }

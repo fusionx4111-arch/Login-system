@@ -19,7 +19,6 @@ export default function RootLayout({
       <body className="antialiased selection:bg-indigo-500/30 selection:text-indigo-200">
         <ToastProvider>
           {children}
-          <DevInspector />
         </ToastProvider>
       </body>
     </html>

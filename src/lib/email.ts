@@ -5,7 +5,6 @@ export interface EmailSendResult {
   messageId?: string;
   error?: string;
   previewUrl?: string;
-  devOtp?: string;
 }
 
 // In-memory dev log for inspectability
@@ -69,7 +68,6 @@ export async function sendOtpEmail(to: string, otp: string): Promise<EmailSendRe
     return {
       success: true,
       messageId: `dev-${Date.now()}`,
-      devOtp: process.env.NODE_ENV !== 'production' ? otp : undefined,
     };
   }
 

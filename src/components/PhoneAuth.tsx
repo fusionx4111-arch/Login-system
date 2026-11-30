@@ -7,7 +7,7 @@ import { Country } from '@/lib/types';
 import { useToast } from './Toast';
 
 interface PhoneAuthProps {
-  onOtpSent: (phone: string, retryAfter: number, devOtp?: string) => void;
+  onOtpSent: (phone: string, retryAfter: number) => void;
 }
 
 export default function PhoneAuth({ onOtpSent }: PhoneAuthProps) {
@@ -97,7 +97,7 @@ export default function PhoneAuth({ onOtpSent }: PhoneAuthProps) {
         message: `6-digit verification code sent to ${fullPhoneNumber}`,
       });
 
-      onOtpSent(fullPhoneNumber, data.retryAfter || 30, data.devOtp);
+      onOtpSent(fullPhoneNumber, data.retryAfter || 30);
     } catch {
       toast({
         type: 'error',

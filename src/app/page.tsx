@@ -21,7 +21,6 @@ export default function LoginPage() {
     type: 'phone' | 'email';
     identifier: string;
     countdown: number;
-    devOtp?: string;
   } | null>(null);
 
   // Modals
@@ -56,15 +55,13 @@ export default function LoginPage() {
   const handleOtpSent = (
     type: 'phone' | 'email',
     identifier: string,
-    retryAfter: number,
-    devOtp?: string
+    retryAfter: number
   ) => {
     setOtpFlow({
       isActive: true,
       type,
       identifier,
       countdown: retryAfter,
-      devOtp,
     });
   };
 
@@ -191,14 +188,14 @@ export default function LoginPage() {
               <div>
                 {activeTab === 'phone' ? (
                   <PhoneAuth
-                    onOtpSent={(phone, retryAfter, devOtp) =>
-                      handleOtpSent('phone', phone, retryAfter, devOtp)
+                    onOtpSent={(phone, retryAfter) =>
+                      handleOtpSent('phone', phone, retryAfter)
                     }
                   />
                 ) : (
                   <EmailAuth
-                    onOtpSent={(email, retryAfter, devOtp) =>
-                      handleOtpSent('email', email, retryAfter, devOtp)
+                    onOtpSent={(email, retryAfter) =>
+                      handleOtpSent('email', email, retryAfter)
                     }
                   />
                 )}
@@ -223,7 +220,6 @@ export default function LoginPage() {
               type={otpFlow.type}
               identifier={otpFlow.identifier}
               initialCountdown={otpFlow.countdown}
-              initialDevOtp={otpFlow.devOtp}
               onBack={() => setOtpFlow(null)}
               onSuccess={handleAuthSuccess}
             />

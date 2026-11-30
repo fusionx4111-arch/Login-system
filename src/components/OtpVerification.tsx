@@ -10,7 +10,6 @@ interface OtpVerificationProps {
   type: 'phone' | 'email';
   identifier: string;
   initialCountdown?: number;
-  initialDevOtp?: string;
   onBack: () => void;
   onSuccess: (user: User) => void;
 }
@@ -19,7 +18,6 @@ export default function OtpVerification({
   type,
   identifier,
   initialCountdown = 30,
-  initialDevOtp,
   onBack,
   onSuccess,
 }: OtpVerificationProps) {
@@ -29,7 +27,6 @@ export default function OtpVerification({
   const [isResending, setIsResending] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [remainingAttempts, setRemainingAttempts] = useState<number | null>(null);
-  const [devOtp, setDevOtp] = useState<string | undefined>(initialDevOtp);
   const { toast } = useToast();
 
   // 30-second Countdown Timer
@@ -151,9 +148,6 @@ export default function OtpVerification({
 
       setCountdown(30);
       setRemainingAttempts(5);
-      if (data.devOtp) {
-        setDevOtp(data.devOtp);
-      }
 
       toast({
         type: 'success',
@@ -169,11 +163,6 @@ export default function OtpVerification({
     } finally {
       setIsResending(false);
     }
-  };
-
-  const handleQuickFillDevOtp = (code: string) => {
-    setOtp(code);
-    handleVerify(code);
   };
 
   return (
@@ -208,24 +197,17 @@ export default function OtpVerification({
         </div>
       </div>
 
-      {/* Dev OTP Helper Pill (Convenient for test environments) */}
-      {devOtp && (
-        <div className="p-2.5 rounded-xl bg-indigo-950/70 border border-indigo-500/40 text-xs text-indigo-200 flex items-center justify-between animate-pulse-subtle">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-indigo-400 shrink-0" />
-            <span>
-              Test OTP: <strong className="font-mono text-white text-sm tracking-widest">{devOtp}</strong>
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => handleQuickFillDevOtp(devOtp)}
-            className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg font-semibold text-[11px] transition-colors shadow-sm"
-          >
-            Auto-Fill & Verify
-          </button>
-        </div>
-      )}
+      {/* Security Info */}
+      <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 text-center text-xs text-slate-400 space-y-1">
+        <p>
+          We sent a verification code to your {type === 'email' ? 'email' : 'phone number'}.
+        </p>
+        {type === 'email' && (
+          <p className="text-[11px] text-indigo-300">
+            Tip: If not in your Inbox, please check your <strong>Spam</strong> or <strong>Promotions</strong> folder.
+          </p>
+        )}
+      </div>
 
       {/* 6 Individual Inputs */}
       <div className="space-y-3">

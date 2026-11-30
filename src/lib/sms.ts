@@ -4,7 +4,6 @@ export interface SmsSendResult {
   success: boolean;
   messageId?: string;
   error?: string;
-  devOtp?: string;
 }
 
 /**
@@ -84,6 +83,5 @@ export async function sendOtpSms(phone: string, otp: string): Promise<SmsSendRes
   return {
     success: true,
     messageId: `dev-sms-${Date.now()}`,
-    devOtp: process.env.NODE_ENV !== 'production' ? otp : undefined,
   };
 }
