@@ -1,230 +1,307 @@
-import fs from 'fs';
-import path from 'path';
-import { User, StoredOtp, RateLimitEntry, AuthMethod } from './types';
+import { randomUUID } from 'crypto';
+import { createPool, Pool, RowDataPacket } from 'mysql2/promise';
+import { User, AuthMethod } from './types';
 import { generateSalt, hashOtp, verifyOtpHash } from './crypto';
 
-interface DatabaseSchema {
-  users: User[];
-  otps: StoredOtp[];
-  rateLimits: RateLimitEntry[];
+interface UserRow extends RowDataPacket {
+  id: string;
+  name: string | null;
+  email: string | null;
+  phone: string | null;
+  avatar: string | null;
+  auth_method: AuthMethod;
+  is_email_verified: number | boolean;
+  is_phone_verified: number | boolean;
+  created_at: Date | string;
+  last_login_at: Date | string;
 }
 
-const DB_DIR = path.join(process.cwd(), 'data');
-const DB_FILE = path.join(DB_DIR, 'db.json');
+interface OtpRow extends RowDataPacket {
+  id: string;
+  identifier: string;
+  otp_type: 'phone' | 'email';
+  hashed_otp: string;
+  salt: string;
+  attempts: number;
+  max_attempts: number;
+  expires_at: number | string;
+  created_at: number | string;
+  last_sent_at: number | string;
+}
 
-// Memory cache with atomic disk persistence
-let dbCache: DatabaseSchema | null = null;
+interface RateLimitRow extends RowDataPacket {
+  request_count: number;
+  reset_at: number | string;
+}
 
-function ensureDbFile(): DatabaseSchema {
-  if (dbCache) return dbCache;
+interface LastSentOtpRow extends RowDataPacket {
+  last_sent_at: number | string;
+}
 
-  if (!fs.existsSync(DB_DIR)) {
-    fs.mkdirSync(DB_DIR, { recursive: true });
-  }
+declare global {
+  var authMysqlPool: Pool | undefined;
+}
 
-  if (fs.existsSync(DB_FILE)) {
-    try {
-      const raw = fs.readFileSync(DB_FILE, 'utf-8');
-      dbCache = JSON.parse(raw);
-      return dbCache!;
-    } catch {
-      // If corrupted, initialize fresh
+function getPool(): Pool {
+  if (globalThis.authMysqlPool) return globalThis.authMysqlPool;
+
+  const connectionUrl = process.env.DATABASE_URL || process.env.MYSQL_URL;
+  let options;
+
+  if (connectionUrl) {
+    const url = new URL(connectionUrl);
+    if (url.protocol !== 'mysql:') {
+      throw new Error('DATABASE_URL must use the mysql:// protocol.');
     }
+
+    options = {
+      host: url.hostname,
+      port: url.port ? Number(url.port) : 3306,
+      user: decodeURIComponent(url.username),
+      password: decodeURIComponent(url.password),
+      database: decodeURIComponent(url.pathname.slice(1)),
+    };
+  } else {
+    const host = process.env.MYSQLHOST || process.env.DB_HOST;
+    const user = process.env.MYSQLUSER || process.env.DB_USER;
+    const password = process.env.MYSQLPASSWORD || process.env.DB_PASSWORD;
+    const database = process.env.MYSQLDATABASE || process.env.DB_NAME;
+
+    if (!host || !user || !password || !database) {
+      throw new Error(
+        'MySQL is not configured. Set DATABASE_URL (or MYSQL_URL) in the server environment.'
+      );
+    }
+
+    options = {
+      host,
+      port: Number(process.env.MYSQLPORT || process.env.DB_PORT || 3306),
+      user,
+      password,
+      database,
+    };
   }
 
-  dbCache = {
-    users: [],
-    otps: [],
-    rateLimits: [],
+  globalThis.authMysqlPool = createPool({
+    ...options,
+    waitForConnections: true,
+    connectionLimit: 10,
+    queueLimit: 0,
+    charset: 'utf8mb4',
+    timezone: 'Z',
+    dateStrings: true,
+  });
+
+  return globalThis.authMysqlPool;
+}
+
+function normalizeIdentifier(identifier: string): string {
+  return identifier.trim().toLowerCase();
+}
+
+function toIsoString(value: Date | string): string {
+  if (value instanceof Date) return value.toISOString();
+  const normalized = value.includes('T') ? value : `${value.replace(' ', 'T')}Z`;
+  const date = new Date(normalized);
+  if (Number.isNaN(date.getTime())) {
+    throw new Error('MySQL returned an invalid user timestamp.');
+  }
+  return date.toISOString();
+}
+
+function mapUser(row: UserRow): User {
+  return {
+    id: row.id,
+    name: row.name || undefined,
+    email: row.email || undefined,
+    phone: row.phone || undefined,
+    avatar: row.avatar || undefined,
+    authMethod: row.auth_method,
+    isEmailVerified: Boolean(row.is_email_verified),
+    isPhoneVerified: Boolean(row.is_phone_verified),
+    createdAt: toIsoString(row.created_at),
+    lastLoginAt: toIsoString(row.last_login_at),
   };
-  saveDb(dbCache);
-  return dbCache;
 }
 
-function saveDb(data: DatabaseSchema) {
-  dbCache = data;
-  try {
-    if (!fs.existsSync(DB_DIR)) {
-      fs.mkdirSync(DB_DIR, { recursive: true });
-    }
-    const tempFile = `${DB_FILE}.tmp.${Date.now()}`;
-    fs.writeFileSync(tempFile, JSON.stringify(data, null, 2), 'utf-8');
-    fs.renameSync(tempFile, DB_FILE);
-  } catch (err) {
-    console.error('Error saving database:', err);
-  }
-}
-
-/**
- * Clean up expired OTPs and expired rate limits periodically
- */
-export function purgeExpiredRecords() {
-  const db = ensureDbFile();
+export async function purgeExpiredRecords(): Promise<void> {
   const now = Date.now();
-  const validOtps = db.otps.filter((o) => o.expiresAt > now);
-  const validRateLimits = db.rateLimits.filter((r) => r.resetAt > now);
-
-  if (validOtps.length !== db.otps.length || validRateLimits.length !== db.rateLimits.length) {
-    db.otps = validOtps;
-    db.rateLimits = validRateLimits;
-    saveDb(db);
-  }
+  const pool = getPool();
+  await pool.execute('DELETE FROM auth_otps WHERE expires_at <= ?', [now]);
+  await pool.execute('DELETE FROM auth_rate_limits WHERE reset_at <= ?', [now]);
 }
 
-/**
- * Check rate limit for sending OTPs:
- * - 30 seconds cooldown between successive OTP requests
- * - Max 5 OTP requests per 10 minutes per identifier
- */
-export function checkSendRateLimit(identifier: string): { allowed: boolean; retryAfter?: number; error?: string } {
-  const db = ensureDbFile();
-  const now = Date.now();
-  const cleanId = identifier.trim().toLowerCase();
-
-  // 1. Check existing OTP cooldown (30s)
-  const existingOtp = db.otps.find((o) => o.identifier === cleanId && o.expiresAt > now);
-  if (existingOtp && now - existingOtp.lastSentAt < 30 * 1000) {
-    const secondsRemaining = Math.ceil((30 * 1000 - (now - existingOtp.lastSentAt)) / 1000);
-    return {
-      allowed: false,
-      retryAfter: secondsRemaining,
-      error: `Please wait ${secondsRemaining}s before requesting a new OTP.`,
-    };
-  }
-
-  // 2. Check 10-minute frequency window
-  const windowMs = 10 * 60 * 1000;
-  let entry = db.rateLimits.find((r) => r.identifier === cleanId);
-  if (!entry || entry.resetAt <= now) {
-    entry = { identifier: cleanId, count: 1, resetAt: now + windowMs };
-    db.rateLimits = db.rateLimits.filter((r) => r.identifier !== cleanId);
-    db.rateLimits.push(entry);
-    saveDb(db);
-    return { allowed: true };
-  }
-
-  if (entry.count >= 5) {
-    const secondsRemaining = Math.ceil((entry.resetAt - now) / 1000);
-    return {
-      allowed: false,
-      retryAfter: secondsRemaining,
-      error: `Too many OTP requests. Please wait ${Math.ceil(secondsRemaining / 60)} minutes.`,
-    };
-  }
-
-  entry.count += 1;
-  saveDb(db);
-  return { allowed: true };
-}
+export type StoreOtpResult =
+  | { allowed: true; expiresAt: number }
+  | { allowed: false; retryAfter: number; error: string };
 
 /**
- * Store a new hashed OTP.
- * OTP expiration: 5 minutes.
- * Attempt limit: 5 attempts.
- * NEVER stores plain OTP!
+ * Apply the send limits and persist the hashed OTP in one transaction.
  */
-export function storeHashedOtp(
+export async function storeHashedOtp(
   identifier: string,
   plainOtp: string,
   type: 'phone' | 'email'
-): { id: string; expiresAt: number } {
-  const db = ensureDbFile();
+): Promise<StoreOtpResult> {
+  const cleanId = normalizeIdentifier(identifier);
   const now = Date.now();
-  const cleanId = identifier.trim().toLowerCase();
-  const salt = generateSalt();
-  const hashedOtp = hashOtp(cleanId, plainOtp, salt);
-  const expiresAt = now + 5 * 60 * 1000; // 5 minutes
+  const windowMs = 10 * 60 * 1000;
+  const connection = await getPool().getConnection();
 
-  // Invalidate any existing OTP for this identifier
-  db.otps = db.otps.filter((o) => o.identifier !== cleanId);
+  try {
+    await connection.beginTransaction();
 
-  const otpRecord: StoredOtp = {
-    id: `otp_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-    identifier: cleanId,
-    type,
-    hashedOtp,
-    salt,
-    attempts: 0,
-    maxAttempts: 5,
-    expiresAt,
-    createdAt: now,
-    lastSentAt: now,
-  };
+    await connection.execute(
+      'INSERT IGNORE INTO auth_rate_limits (identifier, request_count, reset_at) VALUES (?, 0, ?)',
+      [cleanId, now + windowMs]
+    );
 
-  db.otps.push(otpRecord);
-  saveDb(db);
-  return { id: otpRecord.id, expiresAt };
+    const [rateRows] = await connection.execute<RateLimitRow[]>(
+      'SELECT request_count, reset_at FROM auth_rate_limits WHERE identifier = ? FOR UPDATE',
+      [cleanId]
+    );
+    const rateLimit = rateRows[0];
+    if (!rateLimit) throw new Error('Failed to initialize the OTP rate limit record.');
+
+    const [otpRows] = await connection.execute<LastSentOtpRow[]>(
+      'SELECT last_sent_at FROM auth_otps WHERE identifier = ? AND expires_at > ? FOR UPDATE',
+      [cleanId, now]
+    );
+    const lastSentAt = otpRows[0] ? Number(otpRows[0].last_sent_at) : undefined;
+
+    if (lastSentAt !== undefined && now - lastSentAt < 30_000) {
+      const retryAfter = Math.ceil((30_000 - (now - lastSentAt)) / 1000);
+      await connection.rollback();
+      return {
+        allowed: false,
+        retryAfter,
+        error: `Please wait ${retryAfter}s before requesting a new OTP.`,
+      };
+    }
+
+    const resetAt = Number(rateLimit.reset_at);
+    const requestCount = Number(rateLimit.request_count);
+
+    if (resetAt <= now) {
+      await connection.execute(
+        'UPDATE auth_rate_limits SET request_count = 1, reset_at = ? WHERE identifier = ?',
+        [now + windowMs, cleanId]
+      );
+    } else if (requestCount >= 5) {
+      const retryAfter = Math.ceil((resetAt - now) / 1000);
+      await connection.rollback();
+      return {
+        allowed: false,
+        retryAfter,
+        error: `Too many OTP requests. Please wait ${Math.ceil(retryAfter / 60)} minutes.`,
+      };
+    } else {
+      await connection.execute(
+        'UPDATE auth_rate_limits SET request_count = request_count + 1 WHERE identifier = ?',
+        [cleanId]
+      );
+    }
+
+    const salt = generateSalt();
+    const hashedOtp = hashOtp(cleanId, plainOtp, salt);
+    const expiresAt = now + 5 * 60 * 1000;
+
+    await connection.execute('DELETE FROM auth_otps WHERE identifier = ?', [cleanId]);
+    await connection.execute(
+      `INSERT INTO auth_otps
+        (id, identifier, otp_type, hashed_otp, salt, attempts, max_attempts, expires_at, created_at, last_sent_at)
+       VALUES (?, ?, ?, ?, ?, 0, 5, ?, ?, ?)`,
+      [randomUUID(), cleanId, type, hashedOtp, salt, expiresAt, now, now]
+    );
+
+    await connection.commit();
+    return { allowed: true, expiresAt };
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 }
 
-/**
- * Verify OTP against stored hash with attempt limits and expiration
- */
-export function verifyOtp(
+export async function verifyOtp(
   identifier: string,
   inputOtp: string,
   type: 'phone' | 'email'
-): { success: boolean; error?: string; remainingAttempts?: number } {
-  const db = ensureDbFile();
+): Promise<{ success: boolean; error?: string; remainingAttempts?: number }> {
+  const cleanId = normalizeIdentifier(identifier);
   const now = Date.now();
-  const cleanId = identifier.trim().toLowerCase();
+  const connection = await getPool().getConnection();
 
-  const record = db.otps.find((o) => o.identifier === cleanId && o.type === type);
+  try {
+    await connection.beginTransaction();
+    const [rows] = await connection.execute<OtpRow[]>(
+      'SELECT * FROM auth_otps WHERE identifier = ? AND otp_type = ? FOR UPDATE',
+      [cleanId, type]
+    );
+    const record = rows[0];
 
-  if (!record) {
-    return { success: false, error: 'No active OTP found. Please request a new code.' };
-  }
+    if (!record) {
+      await connection.commit();
+      return { success: false, error: 'No active OTP found. Please request a new code.' };
+    }
 
-  if (record.expiresAt <= now) {
-    db.otps = db.otps.filter((o) => o.id !== record.id);
-    saveDb(db);
-    return { success: false, error: 'OTP has expired. Please request a new code.' };
-  }
+    if (Number(record.expires_at) <= now) {
+      await connection.execute('DELETE FROM auth_otps WHERE id = ?', [record.id]);
+      await connection.commit();
+      return { success: false, error: 'OTP has expired. Please request a new code.' };
+    }
 
-  if (record.attempts >= record.maxAttempts) {
-    db.otps = db.otps.filter((o) => o.id !== record.id);
-    saveDb(db);
-    return {
-      success: false,
-      error: 'Maximum verification attempts exceeded. For your security, this OTP has been invalidated.',
-    };
-  }
-
-  // Increment attempt counter before checking
-  record.attempts += 1;
-
-  const isValid = verifyOtpHash(cleanId, inputOtp, record.salt, record.hashedOtp);
-
-  if (!isValid) {
-    const remaining = record.maxAttempts - record.attempts;
-    if (remaining <= 0) {
-      db.otps = db.otps.filter((o) => o.id !== record.id);
-      saveDb(db);
+    const attempts = Number(record.attempts);
+    const maxAttempts = Number(record.max_attempts);
+    if (attempts >= maxAttempts) {
+      await connection.execute('DELETE FROM auth_otps WHERE id = ?', [record.id]);
+      await connection.commit();
       return {
         success: false,
-        error: 'Too many incorrect attempts. This OTP has been invalidated. Please request a new one.',
-        remainingAttempts: 0,
+        error: 'Maximum verification attempts exceeded. For your security, this OTP has been invalidated.',
       };
     }
-    saveDb(db);
-    return {
-      success: false,
-      error: `Incorrect OTP. You have ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`,
-      remainingAttempts: remaining,
-    };
+
+    const updatedAttempts = attempts + 1;
+    const isValid = verifyOtpHash(cleanId, inputOtp, record.salt, record.hashed_otp);
+
+    if (!isValid) {
+      const remainingAttempts = maxAttempts - updatedAttempts;
+      if (remainingAttempts <= 0) {
+        await connection.execute('DELETE FROM auth_otps WHERE id = ?', [record.id]);
+        await connection.commit();
+        return {
+          success: false,
+          error: 'Too many incorrect attempts. This OTP has been invalidated. Please request a new one.',
+          remainingAttempts: 0,
+        };
+      }
+
+      await connection.execute('UPDATE auth_otps SET attempts = ? WHERE id = ?', [
+        updatedAttempts,
+        record.id,
+      ]);
+      await connection.commit();
+      return {
+        success: false,
+        error: `Incorrect OTP. You have ${remainingAttempts} attempt${remainingAttempts === 1 ? '' : 's'} remaining.`,
+        remainingAttempts,
+      };
+    }
+
+    await connection.execute('DELETE FROM auth_otps WHERE id = ?', [record.id]);
+    await connection.commit();
+    return { success: true };
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
   }
-
-  // OTP verified successfully! Delete it so it cannot be reused (one-time use)
-  db.otps = db.otps.filter((o) => o.id !== record.id);
-  saveDb(db);
-
-  return { success: true };
 }
 
-/**
- * Find or create user account.
- * Handles account linking across Google OAuth and Email OTP so no duplicate accounts exist.
- */
-export function findOrCreateUser({
+export async function findOrCreateUser({
   email,
   phone,
   name,
@@ -236,63 +313,148 @@ export function findOrCreateUser({
   name?: string;
   avatar?: string;
   authMethod: AuthMethod;
-}): User {
-  const db = ensureDbFile();
-  const now = new Date().toISOString();
+}): Promise<User> {
   const cleanEmail = email ? email.trim().toLowerCase() : undefined;
   const cleanPhone = phone ? phone.trim() : undefined;
-
-  let existingUser: User | undefined;
-
-  if (cleanEmail) {
-    existingUser = db.users.find((u) => u.email?.toLowerCase() === cleanEmail);
-  }
-  if (!existingUser && cleanPhone) {
-    existingUser = db.users.find((u) => u.phone === cleanPhone);
+  if (!cleanEmail && !cleanPhone) {
+    throw new Error('A verified email address or phone number is required to create a user.');
   }
 
-  if (existingUser) {
-    // Update existing user profile & last login
-    if (name && (!existingUser.name || existingUser.name.startsWith('User '))) {
-      existingUser.name = name;
+  const connection = await getPool().getConnection();
+  try {
+    await connection.beginTransaction();
+
+    let existingUser: UserRow | undefined;
+    if (cleanEmail) {
+      const [rows] = await connection.execute<UserRow[]>(
+        'SELECT * FROM auth_users WHERE email = ? LIMIT 1 FOR UPDATE',
+        [cleanEmail]
+      );
+      existingUser = rows[0];
     }
-    if (avatar && !existingUser.avatar) {
-      existingUser.avatar = avatar;
+    if (!existingUser && cleanPhone) {
+      const [rows] = await connection.execute<UserRow[]>(
+        'SELECT * FROM auth_users WHERE phone = ? LIMIT 1 FOR UPDATE',
+        [cleanPhone]
+      );
+      existingUser = rows[0];
     }
-    if (cleanPhone && !existingUser.phone) {
-      existingUser.phone = cleanPhone;
-      existingUser.isPhoneVerified = true;
+
+    if (existingUser) {
+      if (cleanEmail && existingUser.email !== cleanEmail) {
+        const [rows] = await connection.execute<UserRow[]>(
+          'SELECT id FROM auth_users WHERE email = ? LIMIT 1 FOR UPDATE',
+          [cleanEmail]
+        );
+        if (rows[0] && rows[0].id !== existingUser.id) {
+          throw new Error('That email address is already linked to another account.');
+        }
+      }
+      if (cleanPhone && existingUser.phone !== cleanPhone) {
+        const [rows] = await connection.execute<UserRow[]>(
+          'SELECT id FROM auth_users WHERE phone = ? LIMIT 1 FOR UPDATE',
+          [cleanPhone]
+        );
+        if (rows[0] && rows[0].id !== existingUser.id) {
+          throw new Error('That phone number is already linked to another account.');
+        }
+      }
+
+      const updatedName =
+        name && (!existingUser.name || existingUser.name.startsWith('User '))
+          ? name
+          : existingUser.name;
+      const updatedAvatar = existingUser.avatar || avatar || null;
+      const updatedEmail = existingUser.email || cleanEmail || null;
+      const updatedPhone = existingUser.phone || cleanPhone || null;
+      const emailVerified =
+        Boolean(existingUser.is_email_verified) || Boolean(cleanEmail && !existingUser.email);
+      const phoneVerified =
+        Boolean(existingUser.is_phone_verified) || Boolean(cleanPhone && !existingUser.phone);
+
+      await connection.execute(
+        `UPDATE auth_users
+         SET name = ?, email = ?, phone = ?, avatar = ?, auth_method = ?,
+             is_email_verified = ?, is_phone_verified = ?, last_login_at = ?
+         WHERE id = ?`,
+        [
+          updatedName,
+          updatedEmail,
+          updatedPhone,
+          updatedAvatar,
+          authMethod,
+          emailVerified,
+          phoneVerified,
+          new Date(),
+          existingUser.id,
+        ]
+      );
+      await connection.commit();
+
+      return mapUser({
+        ...existingUser,
+        name: updatedName,
+        email: updatedEmail,
+        phone: updatedPhone,
+        avatar: updatedAvatar,
+        auth_method: authMethod,
+        is_email_verified: emailVerified,
+        is_phone_verified: phoneVerified,
+        last_login_at: new Date(),
+      });
     }
-    if (cleanEmail && !existingUser.email) {
-      existingUser.email = cleanEmail;
-      existingUser.isEmailVerified = true;
-    }
-    existingUser.lastLoginAt = now;
-    existingUser.authMethod = authMethod; // Most recent sign in method
-    saveDb(db);
-    return existingUser;
+
+    const now = new Date();
+    const userId = randomUUID();
+    const userName =
+      name || (cleanEmail ? cleanEmail.split('@')[0] : `User ${cleanPhone?.slice(-4) || 'New'}`);
+    const userAvatar =
+      avatar ||
+      `https://api.dicebear.com/7.x/avataaars/svg?seed=${cleanEmail || cleanPhone || 'AuthPulse'}`;
+
+    await connection.execute(
+      `INSERT INTO auth_users
+        (id, name, email, phone, avatar, auth_method, is_email_verified, is_phone_verified, created_at, last_login_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        userId,
+        userName,
+        cleanEmail || null,
+        cleanPhone || null,
+        userAvatar,
+        authMethod,
+        Boolean(cleanEmail),
+        Boolean(cleanPhone),
+        now,
+        now,
+      ]
+    );
+    await connection.commit();
+
+    return {
+      id: userId,
+      name: userName,
+      email: cleanEmail,
+      phone: cleanPhone,
+      avatar: userAvatar,
+      authMethod,
+      isEmailVerified: Boolean(cleanEmail),
+      isPhoneVerified: Boolean(cleanPhone),
+      createdAt: now.toISOString(),
+      lastLoginAt: now.toISOString(),
+    };
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
   }
-
-  // Create new user
-  const newUser: User = {
-    id: `usr_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
-    name: name || (cleanEmail ? cleanEmail.split('@')[0] : `User ${cleanPhone?.slice(-4) || 'New'}`),
-    email: cleanEmail,
-    phone: cleanPhone,
-    avatar: avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${cleanEmail || cleanPhone || 'AuthPulse'}`,
-    authMethod,
-    isEmailVerified: Boolean(cleanEmail),
-    isPhoneVerified: Boolean(cleanPhone),
-    createdAt: now,
-    lastLoginAt: now,
-  };
-
-  db.users.push(newUser);
-  saveDb(db);
-  return newUser;
 }
 
-export function getUserById(id: string): User | undefined {
-  const db = ensureDbFile();
-  return db.users.find((u) => u.id === id);
+export async function getUserById(id: string): Promise<User | undefined> {
+  const [rows] = await getPool().execute<UserRow[]>(
+    'SELECT * FROM auth_users WHERE id = ? LIMIT 1',
+    [id]
+  );
+  return rows[0] ? mapUser(rows[0]) : undefined;
 }

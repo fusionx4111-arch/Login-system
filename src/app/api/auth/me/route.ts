@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: false, user: null }, { status: 401 });
     }
 
-    const user = getUserById(payload.sub as string);
+    const user = await getUserById(payload.sub as string);
     if (!user) {
       return NextResponse.json({ success: false, user: null }, { status: 401 });
     }

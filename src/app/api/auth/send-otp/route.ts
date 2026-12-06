@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { checkSendRateLimit, storeHashedOtp, purgeExpiredRecords } from '@/lib/db';
+import { storeHashedOtp, purgeExpiredRecords } from '@/lib/db';
 import { generateOtp } from '@/lib/crypto';
 import { sendOtpSms } from '@/lib/sms';
 import { sendOtpEmail } from '@/lib/email';
@@ -12,7 +12,7 @@ const PHONE_REGEX = /^\+[1-9]\d{6,14}$/;
 
 export async function POST(req: NextRequest) {
   try {
-    purgeExpiredRecords();
+    await purgeExpiredRecords();
     const body: SendOtpRequest = await req.json();
     const { type, identifier } = body;
 
@@ -52,24 +52,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 2. Check rate limit
-    const rateLimitCheck = checkSendRateLimit(cleanIdentifier);
-    if (!rateLimitCheck.allowed) {
+    // 2. Generate 6-digit OTP
+    const plainOtp = generateOtp();
+
+    // 3. Atomically enforce rate limits and store the hashed OTP.
+    const storedOtp = await storeHashedOtp(cleanIdentifier, plainOtp, type);
+    if (!storedOtp.allowed) {
       return NextResponse.json(
         {
           success: false,
-          message: rateLimitCheck.error || 'Rate limit exceeded',
-          retryAfter: rateLimitCheck.retryAfter,
+          message: storedOtp.error,
+          retryAfter: storedOtp.retryAfter,
         },
         { status: 429 }
       );
     }
-
-    // 3. Generate 6-digit OTP
-    const plainOtp = generateOtp();
-
-    // 4. Store hashed OTP (Never plain text!)
-    const { expiresAt } = storeHashedOtp(cleanIdentifier, plainOtp, type);
 
     // 5. Dispatch via corresponding provider
     let sendResult;
@@ -92,7 +89,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       message: `A 6-digit verification code has been sent to ${cleanIdentifier}`,
-      expiresIn: Math.floor((expiresAt - Date.now()) / 1000),
+      expiresIn: Math.floor((storedOtp.expiresAt - Date.now()) / 1000),
       retryAfter: 30, // 30 seconds countdown for resend
     });
   } catch (err: unknown) {

@@ -165,6 +165,11 @@ export default function OtpVerification({
     }
   };
 
+  const handleQuickFillDevOtp = (code: string) => {
+    setOtp(code);
+    handleVerify(code);
+  };
+
   return (
     <div className="space-y-6 animate-fadeIn">
       {/* Back button & header */}

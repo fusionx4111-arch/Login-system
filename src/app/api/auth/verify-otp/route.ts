@@ -5,7 +5,7 @@ import { VerifyOtpRequest } from '@/lib/types';
 
 export async function POST(req: NextRequest) {
   try {
-    purgeExpiredRecords();
+    await purgeExpiredRecords();
     const body: VerifyOtpRequest = await req.json();
     const { type, identifier, otp } = body;
 
@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
     const cleanIdentifier = identifier.trim();
 
     // 1. Verify OTP with attempt limits and expiry check
-    const verification = verifyOtp(cleanIdentifier, cleanOtp, type);
+    const verification = await verifyOtp(cleanIdentifier, cleanOtp, type);
 
     if (!verification.success) {
       return NextResponse.json(
@@ -41,7 +41,7 @@ export async function POST(req: NextRequest) {
     }
 
     // 2. Find or create user account (Account linking prevented duplicates)
-    const user = findOrCreateUser({
+    const user = await findOrCreateUser({
       email: type === 'email' ? cleanIdentifier : undefined,
       phone: type === 'phone' ? cleanIdentifier : undefined,
       authMethod: type,

@@ -72,6 +72,9 @@ npm start
 Copy `.env.example` to `.env.local` and populate your credentials:
 
 ```bash
+# MySQL (Railway or local MySQL)
+DATABASE_URL=mysql://USER:PASSWORD@HOST:PORT/fusionx_auth
+
 # Security Keys
 JWT_SECRET=your-32-char-random-jwt-secret
 OTP_PEPPER=your-salt-pepper-string
@@ -97,6 +100,12 @@ TWILIO_PHONE_NUMBER=+1234567890
 FAST2SMS_API_KEY=your-fast2sms-api-key
 ```
 
+Run the `fusionx_auth` table-creation SQL against your MySQL database before starting
+the app. For local development, put the database connection URL in `.env.local`.
+For deployment, set `DATABASE_URL` in the Railway app service using the MySQL
+service's private connection URL. Keep the URL server-side; do not expose it through
+a `NEXT_PUBLIC_` variable or commit it to source control.
+
 > **Note for Local Testing**: When external SMTP or SMS credentials are left blank in `.env.local`, AuthPulse operates in **Dev Mode**: OTPs are logged directly in the terminal and displayed in the bottom-left **Dev OTP Inspector** drawer with a 1-click **Auto-Fill & Verify** button for rapid testing!
 
 ---
@@ -105,7 +114,6 @@ FAST2SMS_API_KEY=your-fast2sms-api-key
 
 ```
 ├── data/
-│   └── db.json                   # Atomic persistent JSON store (users, otps, rateLimits)
 ├── scripts/
 │   ├── test-engine.mjs           # Cryptographic algorithm & security test suite
 │   └── verify-all.mjs            # End-to-end integration test runner
@@ -135,7 +143,7 @@ FAST2SMS_API_KEY=your-fast2sms-api-key
 │   └── lib/
 │       ├── countries.ts          # Country codes with India (+91) default
 │       ├── crypto.ts             # HMAC-SHA256, timing-safe checks, JWT signing
-│       ├── db.ts                 # Database queries, atomic writes, attempt limits
+│       ├── db.ts                 # MySQL queries, OTP rate limits, and user persistence
 │       ├── email.ts              # Nodemailer transport & HTML email template
 │       ├── sms.ts                # Twilio & Fast2SMS integration
 │       └── types.ts              # TypeScript interfaces

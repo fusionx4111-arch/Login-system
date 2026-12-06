@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Link or create user with verified email
-    const user = findOrCreateUser({
+    const user = await findOrCreateUser({
       email,
       name,
       avatar: picture,
