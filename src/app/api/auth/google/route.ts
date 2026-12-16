@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { OAuth2Client } from 'google-auth-library';
 import { findOrCreateUser } from '@/lib/db';
 import { signSessionToken } from '@/lib/crypto';
-import { setSessionCookie } from '@/lib/session';
+import { getDefaultRedirectUrl, setSessionCookie } from '@/lib/session';
 import { GoogleAuthRequest } from '@/lib/types';
 
 export async function POST(req: NextRequest) {
@@ -66,6 +66,7 @@ export async function POST(req: NextRequest) {
       success: true,
       message: `Signed in as ${user.name}`,
       user,
+      hasDefaultRedirect: Boolean(getDefaultRedirectUrl()),
     });
 
     setSessionCookie(response, token);

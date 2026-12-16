@@ -2,18 +2,32 @@ import { createHash, randomBytes, randomUUID } from 'crypto';
 import { createPool, Pool, RowDataPacket } from 'mysql2/promise';
 import { User, AuthMethod } from './types';
 import { generateSalt, hashOtp, verifyOtpHash } from './crypto';
+import { validateUsername } from './profile';
 
 interface UserRow extends RowDataPacket {
   id: string;
   name: string | null;
+  username?: string | null;
   email: string | null;
   phone: string | null;
   avatar: string | null;
+  bio?: string | null;
+  course?: string | null;
+  exam_target?: string | null;
+  profile_completed?: number | boolean | null;
   auth_method: AuthMethod;
   is_email_verified: number | boolean;
   is_phone_verified: number | boolean;
   created_at: Date | string;
   last_login_at: Date | string;
+}
+
+interface SchemaColumnRow extends RowDataPacket {
+  COLUMN_NAME: string;
+}
+
+interface SchemaIndexRow extends RowDataPacket {
+  INDEX_NAME: string;
 }
 
 interface OtpRow extends RowDataPacket {
@@ -40,6 +54,7 @@ interface LastSentOtpRow extends RowDataPacket {
 
 declare global {
   var authMysqlPool: Pool | undefined;
+  var authProfileSchemaReady: Promise<void> | undefined;
 }
 
 function getPool(): Pool {
@@ -110,18 +125,79 @@ function toIsoString(value: Date | string): string {
 }
 
 function mapUser(row: UserRow): User {
+  const username = row.username?.trim() || undefined;
   return {
     id: row.id,
     name: row.name || undefined,
+    username,
     email: row.email || undefined,
     phone: row.phone || undefined,
     avatar: row.avatar || undefined,
+    bio: row.bio || undefined,
+    course: row.course || undefined,
+    examTarget: row.exam_target || undefined,
+    profileCompleted: Boolean(row.profile_completed) || Boolean(username),
     authMethod: row.auth_method,
     isEmailVerified: Boolean(row.is_email_verified),
     isPhoneVerified: Boolean(row.is_phone_verified),
     createdAt: toIsoString(row.created_at),
     lastLoginAt: toIsoString(row.last_login_at),
   };
+}
+
+async function ensureUserProfileColumns(): Promise<void> {
+  if (!globalThis.authProfileSchemaReady) {
+    globalThis.authProfileSchemaReady = (async () => {
+      const pool = getPool();
+      const [colRows] = await pool.execute<SchemaColumnRow[]>(
+        `SELECT COLUMN_NAME
+         FROM INFORMATION_SCHEMA.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'auth_users'`
+      );
+      const existingCols = new Set(colRows.map((row) => row.COLUMN_NAME.toLowerCase()));
+
+      const alterParts: string[] = [];
+      if (!existingCols.has('username')) {
+        alterParts.push('ADD COLUMN username VARCHAR(32) NULL');
+      }
+      if (!existingCols.has('bio')) {
+        alterParts.push('ADD COLUMN bio VARCHAR(280) NULL');
+      }
+      if (!existingCols.has('course')) {
+        alterParts.push('ADD COLUMN course VARCHAR(120) NULL');
+      }
+      if (!existingCols.has('exam_target')) {
+        alterParts.push('ADD COLUMN exam_target VARCHAR(120) NULL');
+      }
+      if (!existingCols.has('profile_completed')) {
+        alterParts.push('ADD COLUMN profile_completed TINYINT(1) NOT NULL DEFAULT 0');
+      }
+
+      if (alterParts.length > 0) {
+        await pool.execute(`ALTER TABLE auth_users ${alterParts.join(', ')}`);
+      }
+
+      const [indexRows] = await pool.execute<SchemaIndexRow[]>(
+        `SELECT INDEX_NAME
+         FROM INFORMATION_SCHEMA.STATISTICS
+         WHERE TABLE_SCHEMA = DATABASE()
+           AND TABLE_NAME = 'auth_users'
+           AND COLUMN_NAME = 'username'
+           AND NON_UNIQUE = 0`
+      );
+
+      if (indexRows.length === 0) {
+        await pool.execute(
+          'ALTER TABLE auth_users ADD UNIQUE INDEX uniq_auth_users_username (username)'
+        );
+      }
+    })().catch((err) => {
+      globalThis.authProfileSchemaReady = undefined;
+      throw err;
+    });
+  }
+
+  await globalThis.authProfileSchemaReady;
 }
 
 export async function purgeExpiredRecords(): Promise<void> {
@@ -387,6 +463,7 @@ export async function findOrCreateUser({
     throw new Error('A verified email address or phone number is required to create a user.');
   }
 
+  await ensureUserProfileColumns();
   const connection = await getPool().getConnection();
   try {
     await connection.beginTransaction();
@@ -427,8 +504,9 @@ export async function findOrCreateUser({
         }
       }
 
+      const isProfileDone = Boolean(existingUser.profile_completed) || Boolean(existingUser.username);
       const updatedName =
-        name && (!existingUser.name || existingUser.name.startsWith('User '))
+        name && (!existingUser.name || existingUser.name.startsWith('User ') || !isProfileDone)
           ? name
           : existingUser.name;
       const updatedAvatar = existingUser.avatar || avatar || null;
@@ -501,9 +579,14 @@ export async function findOrCreateUser({
     return {
       id: userId,
       name: userName,
+      username: undefined,
       email: cleanEmail,
       phone: cleanPhone,
       avatar: userAvatar,
+      bio: undefined,
+      course: undefined,
+      examTarget: undefined,
+      profileCompleted: false,
       authMethod,
       isEmailVerified: Boolean(cleanEmail),
       isPhoneVerified: Boolean(cleanPhone),
@@ -519,11 +602,161 @@ export async function findOrCreateUser({
 }
 
 export async function getUserById(id: string): Promise<User | undefined> {
+  await ensureUserProfileColumns();
   const [rows] = await getPool().execute<UserRow[]>(
     'SELECT * FROM auth_users WHERE id = ? LIMIT 1',
     [id]
   );
   return rows[0] ? mapUser(rows[0]) : undefined;
+}
+
+export async function isUsernameAvailable(
+  rawUsername: string,
+  excludeUserId?: string
+): Promise<{ available: boolean; normalized: string; error?: string }> {
+  const validation = validateUsername(rawUsername);
+  if (!validation.valid) {
+    return {
+      available: false,
+      normalized: validation.normalized,
+      error: validation.error,
+    };
+  }
+
+  await ensureUserProfileColumns();
+  const [rows] = await getPool().execute<UserRow[]>(
+    'SELECT id FROM auth_users WHERE username = ? LIMIT 1',
+    [validation.normalized]
+  );
+
+  const existing = rows[0];
+  if (existing && existing.id !== excludeUserId) {
+    return {
+      available: false,
+      normalized: validation.normalized,
+      error: 'This username is already taken.',
+    };
+  }
+
+  return {
+    available: true,
+    normalized: validation.normalized,
+  };
+}
+
+export type CompleteProfileResult =
+  | { success: true; user: User }
+  | { success: false; code: 'INVALID_INPUT' | 'USERNAME_TAKEN' | 'NOT_FOUND'; message: string };
+
+export async function completeUserProfile({
+  userId,
+  name,
+  username,
+  bio,
+  course,
+  examTarget,
+}: {
+  userId: string;
+  name: string;
+  username: string;
+  bio?: string;
+  course?: string;
+  examTarget?: string;
+}): Promise<CompleteProfileResult> {
+  const cleanName = name.trim();
+  if (cleanName.length < 2 || cleanName.length > 80) {
+    return {
+      success: false,
+      code: 'INVALID_INPUT',
+      message: 'Full name must be between 2 and 80 characters.',
+    };
+  }
+
+  const usernameCheck = validateUsername(username);
+  if (!usernameCheck.valid) {
+    return {
+      success: false,
+      code: 'INVALID_INPUT',
+      message: usernameCheck.error || 'Invalid username.',
+    };
+  }
+
+  const cleanBio = bio?.trim().slice(0, 280) || null;
+  const cleanCourse = course?.trim().slice(0, 120) || null;
+  const cleanExamTarget = examTarget?.trim().slice(0, 120) || null;
+
+  await ensureUserProfileColumns();
+  const connection = await getPool().getConnection();
+
+  try {
+    await connection.beginTransaction();
+
+    const [userRows] = await connection.execute<UserRow[]>(
+      'SELECT * FROM auth_users WHERE id = ? LIMIT 1 FOR UPDATE',
+      [userId]
+    );
+    const existingUser = userRows[0];
+    if (!existingUser) {
+      await connection.rollback();
+      return {
+        success: false,
+        code: 'NOT_FOUND',
+        message: 'User account not found.',
+      };
+    }
+
+    const [dupRows] = await connection.execute<UserRow[]>(
+      'SELECT id FROM auth_users WHERE username = ? AND id <> ? LIMIT 1 FOR UPDATE',
+      [usernameCheck.normalized, userId]
+    );
+    if (dupRows[0]) {
+      await connection.rollback();
+      return {
+        success: false,
+        code: 'USERNAME_TAKEN',
+        message: 'This username is already taken. Please choose another.',
+      };
+    }
+
+    await connection.execute(
+      `UPDATE auth_users
+       SET name = ?, username = ?, bio = ?, course = ?, exam_target = ?, profile_completed = 1
+       WHERE id = ?`,
+      [cleanName, usernameCheck.normalized, cleanBio, cleanCourse, cleanExamTarget, userId]
+    );
+
+    await connection.commit();
+
+    return {
+      success: true,
+      user: mapUser({
+        ...existingUser,
+        name: cleanName,
+        username: usernameCheck.normalized,
+        bio: cleanBio,
+        course: cleanCourse,
+        exam_target: cleanExamTarget,
+        profile_completed: 1,
+      }),
+    };
+  } catch (error: unknown) {
+    await connection.rollback();
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      (error as { code?: string }).code === 'ER_DUP_ENTRY'
+    ) {
+      return {
+        success: false,
+        code: 'USERNAME_TAKEN',
+        message: 'This username is already taken. Please choose another.',
+      };
+    }
+    throw error;
+  } finally {
+    connection.release();
+  }
 }
 
 interface SsoCodeRow extends RowDataPacket {

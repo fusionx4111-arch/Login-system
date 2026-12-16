@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 
 const SESSION_COOKIE_NAME = 'auth_token';
 const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60; // 7 days
@@ -14,6 +14,18 @@ function getSharedCookieOptions() {
   };
 }
 
+export function getSessionTokenFromRequest(req: NextRequest): string | undefined {
+  const cookieToken = req.cookies.get(SESSION_COOKIE_NAME)?.value;
+  if (cookieToken) return cookieToken;
+
+  const authHeader = req.headers.get('authorization');
+  if (authHeader?.startsWith('Bearer ')) {
+    return authHeader.substring(7).trim();
+  }
+
+  return undefined;
+}
+
 export function setSessionCookie(response: NextResponse, token: string): void {
   response.cookies.set(SESSION_COOKIE_NAME, token, {
     ...getSharedCookieOptions(),
@@ -27,6 +39,51 @@ export function clearSessionCookie(response: NextResponse): void {
     expires: new Date(0),
     maxAge: 0,
   });
+}
+
+export function getDefaultRedirectUrl(): string | null {
+  const rawDefault = (
+    process.env.DEFAULT_REDIRECT_URL ||
+    process.env.PYQPOINT_PROFILE_URL ||
+    ''
+  ).trim();
+
+  if (!rawDefault) return null;
+
+  if (rawDefault.startsWith('/') && !rawDefault.startsWith('//') && !rawDefault.startsWith('/\\')) {
+    return rawDefault === '/' ? null : rawDefault;
+  }
+
+  try {
+    const parsed = new URL(rawDefault);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
+}
+
+function getAllowedRedirectOrigins(): Set<string> {
+  const origins = new Set(
+    (process.env.ALLOWED_REDIRECT_ORIGINS || '')
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter(Boolean)
+  );
+
+  const defaultUrl = getDefaultRedirectUrl();
+  if (defaultUrl && !defaultUrl.startsWith('/')) {
+    try {
+      origins.add(new URL(defaultUrl).origin);
+    } catch {
+      // Ignore invalid URL
+    }
+  }
+
+  return origins;
 }
 
 /**
@@ -54,12 +111,8 @@ export function resolveSafeRedirectUrl(rawTarget: string | null | undefined, req
       return parsed.toString();
     }
 
-    const allowedOrigins = (process.env.ALLOWED_REDIRECT_ORIGINS || '')
-      .split(',')
-      .map((origin) => origin.trim())
-      .filter(Boolean);
-
-    if (allowedOrigins.includes(parsed.origin)) {
+    const allowedOrigins = getAllowedRedirectOrigins();
+    if (allowedOrigins.has(parsed.origin)) {
       return parsed.toString();
     }
   } catch {
@@ -67,4 +120,18 @@ export function resolveSafeRedirectUrl(rawTarget: string | null | undefined, req
   }
 
   return '/';
+}
+
+export function resolvePostAuthRedirectUrl(
+  rawNext: string | null | undefined,
+  requestOrigin: string
+): string | null {
+  if (rawNext && rawNext.trim()) {
+    const resolved = resolveSafeRedirectUrl(rawNext, requestOrigin);
+    if (resolved !== '/') {
+      return resolved;
+    }
+  }
+
+  return getDefaultRedirectUrl();
 }

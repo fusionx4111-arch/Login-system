@@ -94,7 +94,12 @@ export async function signSessionToken(user: User): Promise<string> {
     email: user.email,
     phone: user.phone,
     name: user.name,
+    username: user.username,
     avatar: user.avatar,
+    bio: user.bio,
+    course: user.course,
+    examTarget: user.examTarget,
+    profileCompleted: user.profileCompleted,
     authMethod: user.authMethod,
   })
     .setProtectedHeader({ alg: 'HS256' })

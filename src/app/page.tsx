@@ -1,18 +1,33 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { Smartphone, Mail, Sparkles, Shield, Lock, CheckCircle2 } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Smartphone, Mail, Sparkles, Shield, Lock, CheckCircle2, LogOut } from 'lucide-react';
 import PhoneAuth from '@/components/PhoneAuth';
 import EmailAuth from '@/components/EmailAuth';
 import GoogleAuth from '@/components/GoogleAuth';
 import OtpVerification from '@/components/OtpVerification';
-import Dashboard from '@/components/Dashboard';
+import ProfileSetup from '@/components/ProfileSetup';
 import Modal from '@/components/Modal';
-import { User, AuthMethod } from '@/lib/types';
+import { User } from '@/lib/types';
+
+function getNextQueryParam(): string | null {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+  return params.get('next') || params.get('redirect');
+}
+
+function redirectToDestination(nextUrl: string | null) {
+  const target = nextUrl
+    ? `/api/auth/redirect?next=${encodeURIComponent(nextUrl)}`
+    : '/api/auth/redirect';
+  window.location.assign(target);
+}
 
 export default function LoginPage() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
+  const [isRedirecting, setIsRedirecting] = useState(false);
+  const [hasDefaultRedirect, setHasDefaultRedirect] = useState(false);
   const [activeTab, setActiveTab] = useState<'phone' | 'email'>('phone');
 
   // OTP Verification state
@@ -36,19 +51,29 @@ export default function LoginPage() {
 
   // Verify active session on mount
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const nextUrl = params.get('next') || params.get('redirect');
+    const nextUrl = getNextQueryParam();
 
     async function checkSession() {
       try {
         const res = await fetch('/api/auth/me');
         const data = await res.json();
+        const serverHasDefault = Boolean(data.hasDefaultRedirect);
+        setHasDefaultRedirect(serverHasDefault);
+
         if (data.success && data.user) {
-          if (nextUrl) {
-            window.location.assign(`/api/auth/redirect?next=${encodeURIComponent(nextUrl)}`);
+          const user = data.user as User;
+          if (!user.profileCompleted) {
+            setCurrentUser(user);
             return;
           }
-          setCurrentUser(data.user);
+
+          if (nextUrl || serverHasDefault) {
+            setIsRedirecting(true);
+            redirectToDestination(nextUrl);
+            return;
+          }
+
+          setCurrentUser(user);
         }
       } catch {
         // Not authenticated
@@ -72,43 +97,70 @@ export default function LoginPage() {
     });
   };
 
-  const handleAuthSuccess = (user: User) => {
+  const proceedAfterProfileReady = useCallback(
+    (user: User, serverHasDefault?: boolean) => {
+      const nextUrl = getNextQueryParam();
+      const canRedirect = Boolean(nextUrl || serverHasDefault || hasDefaultRedirect);
+
+      if (canRedirect) {
+        setIsRedirecting(true);
+        redirectToDestination(nextUrl);
+        return;
+      }
+
+      setCurrentUser(user);
+    },
+    [hasDefaultRedirect]
+  );
+
+  const handleAuthSuccess = (user: User, serverHasDefault?: boolean) => {
     setOtpFlow(null);
-    const params = new URLSearchParams(window.location.search);
-    const nextUrl = params.get('next') || params.get('redirect');
-    if (nextUrl) {
-      window.location.assign(`/api/auth/redirect?next=${encodeURIComponent(nextUrl)}`);
+    if (serverHasDefault !== undefined) {
+      setHasDefaultRedirect(serverHasDefault);
+    }
+
+    if (!user.profileCompleted) {
+      setCurrentUser(user);
       return;
     }
-    setCurrentUser(user);
+
+    proceedAfterProfileReady(user, serverHasDefault);
   };
 
-  const handleLogout = () => {
+  const handleProfileComplete = (updatedUser: User, serverHasDefault?: boolean) => {
+    if (serverHasDefault !== undefined) {
+      setHasDefaultRedirect(serverHasDefault);
+    }
+    proceedAfterProfileReady(updatedUser, serverHasDefault);
+  };
+
+  const handleLogout = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // Ignore network error during logout
+    }
     setCurrentUser(null);
     setOtpFlow(null);
+    setIsRedirecting(false);
   };
 
-  if (isCheckingAuth) {
+  if (isCheckingAuth || isRedirecting) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-950">
         <div className="flex flex-col items-center gap-3">
           <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-indigo-500 to-indigo-700 animate-pulse flex items-center justify-center text-white font-bold text-lg shadow-lg shadow-indigo-500/30">
             ✦
           </div>
-          <p className="text-xs text-slate-400 font-medium">Securing session...</p>
+          <p className="text-xs text-slate-400 font-medium">
+            {isRedirecting ? 'Redirecting to PyqPoint profile...' : 'Securing session...'}
+          </p>
         </div>
       </div>
     );
   }
 
-  // If already authenticated, show the post-login Dashboard
-  if (currentUser) {
-    return (
-      <main className="min-h-screen bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-slate-900 via-slate-950 to-black text-slate-100 flex flex-col justify-center p-4">
-        <Dashboard user={currentUser} onLogout={handleLogout} />
-      </main>
-    );
-  }
+  const needsProfileSetup = Boolean(currentUser && !currentUser.profileCompleted);
 
   return (
     <main className="min-h-screen w-full relative flex flex-col justify-between items-center py-8 px-4 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-indigo-950/40 via-slate-950 to-black overflow-hidden">
@@ -132,13 +184,43 @@ export default function LoginPage() {
         </span>
       </div>
 
-      {/* Main Centered Authentication Card */}
+      {/* Main Centered Authentication / Onboarding Card */}
       <div className="relative z-10 w-full max-w-md my-auto">
         <div className="relative rounded-3xl bg-slate-900/85 backdrop-blur-2xl border border-slate-800/90 shadow-2xl p-6 sm:p-8 transition-all duration-300">
           {/* Card Ambient Glow Line */}
           <div className="absolute inset-x-8 top-0 h-[1px] bg-gradient-to-r from-transparent via-indigo-500/50 to-transparent" />
 
-          {!otpFlow?.isActive ? (
+          {needsProfileSetup && currentUser ? (
+            <ProfileSetup
+              user={currentUser}
+              onComplete={handleProfileComplete}
+              onLogout={handleLogout}
+            />
+          ) : currentUser ? (
+            /* Fallback view only when profile is complete AND no redirect target is configured */
+            <div className="space-y-5 text-center animate-fadeIn">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 mx-auto">
+                <CheckCircle2 className="w-6 h-6" />
+              </div>
+              <div className="space-y-1.5">
+                <h1 className="text-xl font-extrabold text-white tracking-tight">
+                  Profile Ready (@{currentUser.username})
+                </h1>
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  You are signed in as <span className="text-slate-200 font-medium">{currentUser.email || currentUser.phone}</span>.
+                  Set <code className="text-indigo-300">DEFAULT_REDIRECT_URL</code> in your server environment to automatically redirect to your PyqPoint profile page.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-slate-950/80 border border-slate-700/80 hover:border-rose-500/50 hover:text-rose-300 text-slate-200 text-xs font-semibold transition-all"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Sign Out & Switch Account</span>
+              </button>
+            </div>
+          ) : !otpFlow?.isActive ? (
             /* Login Form View */
             <div className="space-y-6">
               {/* Header */}
@@ -151,7 +233,7 @@ export default function LoginPage() {
                   Welcome Back!
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-400">
-                  Sign in to continue to your account.
+                  Sign in to continue to your PyqPoint account.
                 </p>
               </div>
 
@@ -240,36 +322,38 @@ export default function LoginPage() {
         </div>
 
         {/* Footer Legal Links */}
-        <div className="mt-6 text-center text-xs text-slate-400 space-x-2">
-          <span>By signing in, you agree to our</span>
-          <button
-            type="button"
-            onClick={() =>
-              setModalState({
-                isOpen: true,
-                type: 'terms',
-                title: 'Terms & Conditions',
-              })
-            }
-            className="text-indigo-400 hover:text-indigo-300 underline underline-offset-2"
-          >
-            Terms & Conditions
-          </button>
-          <span>and</span>
-          <button
-            type="button"
-            onClick={() =>
-              setModalState({
-                isOpen: true,
-                type: 'privacy',
-                title: 'Privacy Policy',
-              })
-            }
-            className="text-indigo-400 hover:text-indigo-300 underline underline-offset-2"
-          >
-            Privacy Policy
-          </button>
-        </div>
+        {!needsProfileSetup && !currentUser && (
+          <div className="mt-6 text-center text-xs text-slate-400 space-x-2">
+            <span>By signing in, you agree to our</span>
+            <button
+              type="button"
+              onClick={() =>
+                setModalState({
+                  isOpen: true,
+                  type: 'terms',
+                  title: 'Terms & Conditions',
+                })
+              }
+              className="text-indigo-400 hover:text-indigo-300 underline underline-offset-2"
+            >
+              Terms & Conditions
+            </button>
+            <span>and</span>
+            <button
+              type="button"
+              onClick={() =>
+                setModalState({
+                  isOpen: true,
+                  type: 'privacy',
+                  title: 'Privacy Policy',
+                })
+              }
+              className="text-indigo-400 hover:text-indigo-300 underline underline-offset-2"
+            >
+              Privacy Policy
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Bottom Security Note */}

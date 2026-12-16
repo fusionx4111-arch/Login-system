@@ -3,14 +3,27 @@ export type AuthMethod = 'phone' | 'email' | 'google';
 export interface User {
   id: string;
   name?: string;
+  username?: string;
   email?: string;
   phone?: string;
   avatar?: string;
+  bio?: string;
+  course?: string;
+  examTarget?: string;
+  profileCompleted: boolean;
   authMethod: AuthMethod;
   isEmailVerified: boolean;
   isPhoneVerified: boolean;
   createdAt: string;
   lastLoginAt: string;
+}
+
+export interface CompleteProfileRequest {
+  name: string;
+  username: string;
+  bio?: string;
+  course?: string;
+  examTarget?: string;
 }
 
 export interface StoredOtp {
@@ -60,6 +73,7 @@ export interface AuthResponse {
   success: boolean;
   message: string;
   user?: User;
+  hasDefaultRedirect?: boolean;
   expiresIn?: number;
   retryAfter?: number;
 }

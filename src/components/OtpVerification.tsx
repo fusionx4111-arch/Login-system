@@ -11,7 +11,7 @@ interface OtpVerificationProps {
   identifier: string;
   initialCountdown?: number;
   onBack: () => void;
-  onSuccess: (user: User) => void;
+  onSuccess: (user: User, hasDefaultRedirect?: boolean) => void;
 }
 
 export default function OtpVerification({
@@ -96,10 +96,10 @@ export default function OtpVerification({
         toast({
           type: 'success',
           title: 'Authentication Successful',
-          message: 'Welcome back! Redirecting to your dashboard...',
+          message: 'Identity verified! Continuing...',
         });
 
-        onSuccess(data.user);
+        onSuccess(data.user, Boolean(data.hasDefaultRedirect));
       } catch {
         setErrorMessage('Failed to connect to verification server. Please try again.');
         toast({

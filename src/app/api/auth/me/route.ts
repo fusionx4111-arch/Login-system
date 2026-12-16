@@ -1,38 +1,33 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySessionToken } from '@/lib/crypto';
 import { getUserById } from '@/lib/db';
+import { getDefaultRedirectUrl, getSessionTokenFromRequest } from '@/lib/session';
 
 export async function GET(req: NextRequest) {
+  const hasDefaultRedirect = Boolean(getDefaultRedirectUrl());
   try {
-    let token = req.cookies.get('auth_token')?.value;
-
+    const token = getSessionTokenFromRequest(req);
     if (!token) {
-      const authHeader = req.headers.get('authorization');
-      if (authHeader?.startsWith('Bearer ')) {
-        token = authHeader.substring(7);
-      }
-    }
-
-    if (!token) {
-      return NextResponse.json({ success: false, user: null }, { status: 401 });
+      return NextResponse.json({ success: false, user: null, hasDefaultRedirect }, { status: 401 });
     }
 
     const payload = await verifySessionToken(token);
-    if (!payload || !payload.sub) {
-      return NextResponse.json({ success: false, user: null }, { status: 401 });
+    if (!payload || typeof payload.sub !== 'string') {
+      return NextResponse.json({ success: false, user: null, hasDefaultRedirect }, { status: 401 });
     }
 
-    const user = await getUserById(payload.sub as string);
+    const user = await getUserById(payload.sub);
     if (!user) {
-      return NextResponse.json({ success: false, user: null }, { status: 401 });
+      return NextResponse.json({ success: false, user: null, hasDefaultRedirect }, { status: 401 });
     }
 
     return NextResponse.json({
       success: true,
       user,
+      hasDefaultRedirect,
     });
   } catch (err) {
     console.error('Error in /api/auth/me:', err);
-    return NextResponse.json({ success: false, user: null }, { status: 500 });
+    return NextResponse.json({ success: false, user: null, hasDefaultRedirect }, { status: 500 });
   }
 }

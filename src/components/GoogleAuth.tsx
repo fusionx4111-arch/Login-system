@@ -6,7 +6,7 @@ import { User } from '@/lib/types';
 import { useToast } from './Toast';
 
 interface GoogleAuthProps {
-  onSuccess: (user: User) => void;
+  onSuccess: (user: User, hasDefaultRedirect?: boolean) => void;
 }
 
 declare global {
@@ -132,7 +132,7 @@ export default function GoogleAuth({ onSuccess }: GoogleAuthProps) {
         title: 'Google Sign-In Successful',
         message: `Welcome, ${data.user.name}!`,
       });
-      onSuccess(data.user);
+      onSuccess(data.user, Boolean(data.hasDefaultRedirect));
     } catch {
       toast({
         type: 'error',
