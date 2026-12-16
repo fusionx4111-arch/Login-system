@@ -4,6 +4,7 @@ export interface SmsSendResult {
   success: boolean;
   messageId?: string;
   error?: string;
+  devOtp?: string;
 }
 
 /**
@@ -15,15 +16,20 @@ export async function sendOtpSms(phone: string, otp: string): Promise<SmsSendRes
   const twilioPhone = process.env.TWILIO_PHONE_NUMBER;
   const fast2SmsKey = process.env.FAST2SMS_API_KEY;
 
-  logDevMessage(phone, 'sms', otp);
-  console.log(`\n======================================================`);
-  console.log(`📱 [SMS OTP DISPATCH] To: ${phone}`);
-  console.log(`🔑 Verification Code: [ ${otp} ] (Valid for 5 mins)`);
-  console.log(`💬 Message: "Your AuthPulse code is ${otp}. Valid for 5 mins."`);
-  console.log(`======================================================\n`);
+  if (process.env.NODE_ENV === 'development') {
+    logDevMessage(phone, 'sms', otp);
+    console.log(`\n======================================================`);
+    console.log(`📱 [SMS OTP DISPATCH] To: ${phone}`);
+    console.log(`🔑 Verification Code: [ ${otp} ] (Valid for 5 mins)`);
+    console.log(`💬 Message: "Your AuthPulse code is ${otp}. Valid for 5 mins."`);
+    console.log(`======================================================\n`);
+  }
+
+  let attemptedGateway = false;
 
   // Fast2SMS provider check (Common for India +91)
   if (fast2SmsKey && phone.startsWith('+91')) {
+    attemptedGateway = true;
     try {
       const plainNumber = phone.replace('+91', '').trim();
       const res = await fetch('https://www.fast2sms.com/dev/bulkV2', {
@@ -49,6 +55,7 @@ export async function sendOtpSms(phone: string, otp: string): Promise<SmsSendRes
 
   // Twilio provider check
   if (twilioSid && twilioAuthToken && twilioPhone) {
+    attemptedGateway = true;
     try {
       const basicAuth = Buffer.from(`${twilioSid}:${twilioAuthToken}`).toString('base64');
       const params = new URLSearchParams();
@@ -79,9 +86,19 @@ export async function sendOtpSms(phone: string, otp: string): Promise<SmsSendRes
     }
   }
 
+  if (process.env.NODE_ENV === 'production' || attemptedGateway) {
+    return {
+      success: false,
+      error: attemptedGateway
+        ? 'Failed to deliver SMS OTP. Please try again.'
+        : 'SMS delivery service is not configured on the server.',
+    };
+  }
+
   // Fallback in dev/local mode when SMS gateway is not configured
   return {
     success: true,
     messageId: `dev-sms-${Date.now()}`,
+    devOtp: otp,
   };
 }

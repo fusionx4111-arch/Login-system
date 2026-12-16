@@ -155,56 +155,13 @@ export default function GoogleAuth({ onSuccess }: GoogleAuthProps) {
       return;
     }
 
-    // Demo/Sandbox fallback if no Client ID is provided
-    setIsLoading(true);
-    try {
-      const demoProfiles = [
-        {
-          name: 'Alex Rivera',
-          email: 'alex.rivera@gmail.com',
-          picture: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&h=150&fit=crop&crop=faces',
-        },
-        {
-          name: 'Priya Sharma',
-          email: 'priya.sharma@gmail.com',
-          picture: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&h=150&fit=crop&crop=faces',
-        },
-      ];
-
-      const chosen = demoProfiles[0];
-      const res = await fetch('/api/auth/google', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ demoUser: chosen }),
-      });
-
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        toast({
-          type: 'error',
-          title: 'Google Login Error',
-          message: data.message || 'Unable to authenticate.',
-        });
-        setIsLoading(false);
-        return;
-      }
-
-      toast({
-        type: 'success',
-        title: 'Google OAuth Verified',
-        message: `Signed in as ${data.user.name} (${data.user.email})`,
-      });
-
-      onSuccess(data.user);
-    } catch {
-      toast({
-        type: 'error',
-        title: 'Error',
-        message: 'Failed to authenticate with Google.',
-      });
-    } finally {
-      setIsLoading(false);
-    }
+    toast({
+      type: 'error',
+      title: 'Google Sign-In Unavailable',
+      message: googleClientId
+        ? 'Google Sign-In script is still loading. Please try again in a moment.'
+        : 'Google OAuth is not configured (missing NEXT_PUBLIC_GOOGLE_CLIENT_ID).',
+    });
   };
 
   return (
@@ -212,9 +169,8 @@ export default function GoogleAuth({ onSuccess }: GoogleAuthProps) {
       {/* Official Google GSI Button Container */}
       <div
         ref={googleBtnContainerRef}
-        className={`w-full flex justify-center overflow-hidden rounded-xl transition-all ${
-          isButtonRendered && !isLoading ? 'block' : 'hidden'
-        }`}
+        className={`w-full flex justify-center overflow-hidden rounded-xl transition-all ${isButtonRendered && !isLoading ? 'block' : 'hidden'
+          }`}
       />
 
       {/* Fallback / Custom Styled Button */}

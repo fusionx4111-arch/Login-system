@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { clearSessionCookie } from '@/lib/session';
 
 export async function POST() {
   const response = NextResponse.json({
@@ -6,11 +7,7 @@ export async function POST() {
     message: 'Signed out successfully',
   });
 
-  response.cookies.set('auth_token', '', {
-    httpOnly: true,
-    expires: new Date(0),
-    path: '/',
-  });
+  clearSessionCookie(response);
 
   return response;
 }

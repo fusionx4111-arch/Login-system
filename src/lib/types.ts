@@ -54,18 +54,12 @@ export interface VerifyOtpRequest {
 
 export interface GoogleAuthRequest {
   credential?: string; // ID token from Google Identity Services
-  demoUser?: {
-    name: string;
-    email: string;
-    picture: string;
-  };
 }
 
 export interface AuthResponse {
   success: boolean;
   message: string;
   user?: User;
-  token?: string;
   expiresIn?: number;
   retryAfter?: number;
 }

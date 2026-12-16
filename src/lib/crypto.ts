@@ -2,11 +2,39 @@ import crypto from 'crypto';
 import { SignJWT, jwtVerify } from 'jose';
 import { User } from './types';
 
-const JWT_SECRET_STRING = process.env.JWT_SECRET || 'authpulse-super-secret-key-change-in-production-2026';
-const JWT_SECRET = new TextEncoder().encode(JWT_SECRET_STRING);
+const DEV_FALLBACK_JWT_SECRET = 'dev-only-insecure-jwt-secret-do-not-use-in-prod';
+const DEV_FALLBACK_OTP_PEPPER = 'dev-only-insecure-otp-pepper-do-not-use-in-prod';
+const KNOWN_INSECURE_DEFAULTS = new Set([
+  'authpulse-super-secret-jwt-key-change-in-production-2026',
+  'authpulse-super-secret-key-change-in-production-2026',
+  'authpulse-otp-salt-pepper-2026',
+]);
 
-// OTP Pepper for HMAC hashing
-const OTP_PEPPER = process.env.OTP_PEPPER || 'authpulse-otp-salt-pepper-2026';
+function getJwtSecret(): Uint8Array {
+  const secret = process.env.JWT_SECRET?.trim();
+  if (process.env.NODE_ENV === 'production') {
+    if (!secret || secret.length < 32 || KNOWN_INSECURE_DEFAULTS.has(secret)) {
+      throw new Error(
+        'JWT_SECRET must be set to a unique random string of at least 32 characters in production.'
+      );
+    }
+    return new TextEncoder().encode(secret);
+  }
+  return new TextEncoder().encode(secret || DEV_FALLBACK_JWT_SECRET);
+}
+
+function getOtpPepper(): string {
+  const pepper = process.env.OTP_PEPPER?.trim();
+  if (process.env.NODE_ENV === 'production') {
+    if (!pepper || pepper.length < 16 || KNOWN_INSECURE_DEFAULTS.has(pepper)) {
+      throw new Error(
+        'OTP_PEPPER must be set to a unique random string of at least 16 characters in production.'
+      );
+    }
+    return pepper;
+  }
+  return pepper || DEV_FALLBACK_OTP_PEPPER;
+}
 
 /**
  * Generate a cryptographically secure 6-digit OTP
@@ -30,7 +58,7 @@ export function generateSalt(): string {
  */
 export function hashOtp(identifier: string, otp: string, salt: string): string {
   return crypto
-    .createHmac('sha256', OTP_PEPPER)
+    .createHmac('sha256', getOtpPepper())
     .update(`${identifier.trim().toLowerCase()}:${salt}:${otp.trim()}`)
     .digest('hex');
 }
@@ -72,7 +100,7 @@ export async function signSessionToken(user: User): Promise<string> {
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime('7d')
-    .sign(JWT_SECRET);
+    .sign(getJwtSecret());
 
   return jwt;
 }
@@ -82,7 +110,7 @@ export async function signSessionToken(user: User): Promise<string> {
  */
 export async function verifySessionToken(token: string): Promise<Record<string, unknown> | null> {
   try {
-    const { payload } = await jwtVerify(token, JWT_SECRET);
+    const { payload } = await jwtVerify(token, getJwtSecret());
     return payload as Record<string, unknown>;
   } catch {
     return null;

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { storeHashedOtp, purgeExpiredRecords } from '@/lib/db';
+import { storeHashedOtp, purgeExpiredRecords, checkIpRateLimit } from '@/lib/db';
 import { generateOtp } from '@/lib/crypto';
 import { sendOtpSms } from '@/lib/sms';
 import { sendOtpEmail } from '@/lib/email';
@@ -13,6 +13,24 @@ const PHONE_REGEX = /^\+[1-9]\d{6,14}$/;
 export async function POST(req: NextRequest) {
   try {
     await purgeExpiredRecords();
+
+    const forwardedFor = req.headers.get('x-forwarded-for');
+    const clientIp =
+      forwardedFor?.split(',')[0]?.trim() ||
+      req.headers.get('x-real-ip')?.trim() ||
+      'unknown';
+    const ipLimit = await checkIpRateLimit(clientIp);
+    if (!ipLimit.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: ipLimit.error,
+          retryAfter: ipLimit.retryAfter,
+        },
+        { status: 429 }
+      );
+    }
+
     const body: SendOtpRequest = await req.json();
     const { type, identifier } = body;
 

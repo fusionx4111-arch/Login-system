@@ -1,4 +1,4 @@
-import { randomUUID } from 'crypto';
+import { createHash, randomBytes, randomUUID } from 'crypto';
 import { createPool, Pool, RowDataPacket } from 'mysql2/promise';
 import { User, AuthMethod } from './types';
 import { generateSalt, hashOtp, verifyOtpHash } from './crypto';
@@ -129,6 +129,73 @@ export async function purgeExpiredRecords(): Promise<void> {
   const pool = getPool();
   await pool.execute('DELETE FROM auth_otps WHERE expires_at <= ?', [now]);
   await pool.execute('DELETE FROM auth_rate_limits WHERE reset_at <= ?', [now]);
+}
+
+export async function checkIpRateLimit(
+  ipAddress: string,
+  maxRequests = 15,
+  windowMs = 10 * 60 * 1000
+): Promise<{ allowed: true } | { allowed: false; retryAfter: number; error: string }> {
+  const cleanIp = ipAddress.trim().slice(0, 100);
+  if (!cleanIp || cleanIp === 'unknown') {
+    return { allowed: true };
+  }
+
+  const key = `ip:${cleanIp}`;
+  const now = Date.now();
+  const connection = await getPool().getConnection();
+
+  try {
+    await connection.beginTransaction();
+    await connection.execute(
+      'INSERT IGNORE INTO auth_rate_limits (identifier, request_count, reset_at) VALUES (?, 0, ?)',
+      [key, now + windowMs]
+    );
+
+    const [rows] = await connection.execute<RateLimitRow[]>(
+      'SELECT request_count, reset_at FROM auth_rate_limits WHERE identifier = ? FOR UPDATE',
+      [key]
+    );
+    const rateLimit = rows[0];
+    if (!rateLimit) {
+      await connection.commit();
+      return { allowed: true };
+    }
+
+    const resetAt = Number(rateLimit.reset_at);
+    const requestCount = Number(rateLimit.request_count);
+
+    if (resetAt <= now) {
+      await connection.execute(
+        'UPDATE auth_rate_limits SET request_count = 1, reset_at = ? WHERE identifier = ?',
+        [now + windowMs, key]
+      );
+      await connection.commit();
+      return { allowed: true };
+    }
+
+    if (requestCount >= maxRequests) {
+      const retryAfter = Math.ceil((resetAt - now) / 1000);
+      await connection.rollback();
+      return {
+        allowed: false,
+        retryAfter,
+        error: `Too many requests from your network. Please wait ${Math.ceil(retryAfter / 60)} minutes.`,
+      };
+    }
+
+    await connection.execute(
+      'UPDATE auth_rate_limits SET request_count = request_count + 1 WHERE identifier = ?',
+      [key]
+    );
+    await connection.commit();
+    return { allowed: true };
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 }
 
 export type StoreOtpResult =
@@ -457,4 +524,105 @@ export async function getUserById(id: string): Promise<User | undefined> {
     [id]
   );
   return rows[0] ? mapUser(rows[0]) : undefined;
+}
+
+interface SsoCodeRow extends RowDataPacket {
+  code_hash: string;
+  user_id: string;
+  redirect_origin: string;
+  expires_at: number | string;
+}
+
+declare global {
+  var authSsoTableReady: Promise<void> | undefined;
+}
+
+function hashSsoCode(code: string): string {
+  return createHash('sha256').update(code.trim()).digest('hex');
+}
+
+async function ensureSsoTable(): Promise<void> {
+  if (!globalThis.authSsoTableReady) {
+    globalThis.authSsoTableReady = getPool()
+      .execute(
+        `CREATE TABLE IF NOT EXISTS auth_sso_codes (
+          code_hash VARCHAR(64) PRIMARY KEY,
+          user_id VARCHAR(64) NOT NULL,
+          redirect_origin VARCHAR(255) NOT NULL,
+          expires_at BIGINT NOT NULL,
+          created_at BIGINT NOT NULL,
+          INDEX idx_sso_expires (expires_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
+      )
+      .then(() => undefined)
+      .catch((err) => {
+        globalThis.authSsoTableReady = undefined;
+        throw err;
+      });
+  }
+  await globalThis.authSsoTableReady;
+}
+
+/**
+ * Create a single-use, origin-bound 60-second SSO authorization code
+ * for cross-domain handoff (e.g. *.vercel.app sites without shared cookies).
+ */
+export async function createSsoCode(userId: string, redirectOrigin: string): Promise<string> {
+  await ensureSsoTable();
+  const pool = getPool();
+  const now = Date.now();
+  const expiresAt = now + 60_000;
+  const rawCode = randomBytes(32).toString('hex');
+  const codeHash = hashSsoCode(rawCode);
+
+  await pool.execute('DELETE FROM auth_sso_codes WHERE expires_at <= ?', [now]);
+  await pool.execute(
+    `INSERT INTO auth_sso_codes (code_hash, user_id, redirect_origin, expires_at, created_at)
+     VALUES (?, ?, ?, ?, ?)`,
+    [codeHash, userId, redirectOrigin, expiresAt, now]
+  );
+
+  return rawCode;
+}
+
+/**
+ * Consume a single-use SSO code atomically inside a transaction.
+ */
+export async function consumeSsoCode(
+  rawCode: string,
+  expectedOrigin: string
+): Promise<string | null> {
+  await ensureSsoTable();
+  const codeHash = hashSsoCode(rawCode);
+  const now = Date.now();
+  const connection = await getPool().getConnection();
+
+  try {
+    await connection.beginTransaction();
+    const [rows] = await connection.execute<SsoCodeRow[]>(
+      'SELECT code_hash, user_id, redirect_origin, expires_at FROM auth_sso_codes WHERE code_hash = ? FOR UPDATE',
+      [codeHash]
+    );
+    const record = rows[0];
+    if (!record) {
+      await connection.commit();
+      return null;
+    }
+
+    // Single-use: always delete immediately once looked up
+    await connection.execute('DELETE FROM auth_sso_codes WHERE code_hash = ?', [codeHash]);
+
+    if (Number(record.expires_at) <= now || record.redirect_origin !== expectedOrigin) {
+      await connection.commit();
+      return null;
+    }
+
+    await connection.commit();
+    return record.user_id;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 }

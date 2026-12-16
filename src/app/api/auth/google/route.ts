@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { OAuth2Client } from 'google-auth-library';
 import { findOrCreateUser } from '@/lib/db';
 import { signSessionToken } from '@/lib/crypto';
+import { setSessionCookie } from '@/lib/session';
 import { GoogleAuthRequest } from '@/lib/types';
 
 export async function POST(req: NextRequest) {
@@ -12,53 +13,44 @@ export async function POST(req: NextRequest) {
       ''
     ).trim();
 
-    const client = googleClientId ? new OAuth2Client(googleClientId) : null;
+    if (!googleClientId) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Google Client ID is not configured on the server. Please check your environment variables.',
+        },
+        { status: 500 }
+      );
+    }
+
+    const client = new OAuth2Client(googleClientId);
     const body: GoogleAuthRequest = await req.json();
-    const { credential, demoUser } = body;
+    const { credential } = body;
 
-    let email = '';
-    let name = '';
-    let picture = '';
-
-    if (credential) {
-      if (!googleClientId || !client) {
-        return NextResponse.json(
-          {
-            success: false,
-            message: 'Google Client ID is not configured on the server. Please check your environment variables.',
-          },
-          { status: 500 }
-        );
-      }
-
-      // Verify Google ID Token securely on server
-      const ticket = await client.verifyIdToken({
-        idToken: credential,
-        audience: googleClientId,
-      });
-
-      const payload = ticket.getPayload();
-      if (!payload || !payload.email) {
-        return NextResponse.json(
-          { success: false, message: 'Invalid Google token payload' },
-          { status: 400 }
-        );
-      }
-
-      email = payload.email;
-      name = payload.name || payload.email.split('@')[0];
-      picture = payload.picture || '';
-    } else if (demoUser) {
-      // Allows testing when Google Cloud Console project is not yet configured by user
-      email = demoUser.email;
-      name = demoUser.name;
-      picture = demoUser.picture;
-    } else {
+    if (!credential || typeof credential !== 'string') {
       return NextResponse.json(
         { success: false, message: 'Missing Google authentication credential' },
         { status: 400 }
       );
     }
+
+    // Verify Google ID Token securely on server
+    const ticket = await client.verifyIdToken({
+      idToken: credential,
+      audience: googleClientId,
+    });
+
+    const payload = ticket.getPayload();
+    if (!payload || !payload.email || payload.email_verified !== true) {
+      return NextResponse.json(
+        { success: false, message: 'Google account email is missing or not verified' },
+        { status: 400 }
+      );
+    }
+
+    const email = payload.email;
+    const name = payload.name || payload.email.split('@')[0];
+    const picture = payload.picture || '';
 
     // Link or create user with verified email
     const user = await findOrCreateUser({
@@ -74,16 +66,9 @@ export async function POST(req: NextRequest) {
       success: true,
       message: `Signed in as ${user.name}`,
       user,
-      token,
     });
 
-    response.cookies.set('auth_token', token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 7 * 24 * 60 * 60, // 7 days
-    });
+    setSessionCookie(response, token);
 
     return response;
   } catch (err: unknown) {
@@ -91,9 +76,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         success: false,
-        message: err instanceof Error ? err.message : 'Google authentication verification failed',
+        message: 'Google authentication verification failed',
       },
-      { status: 500 }
+      { status: 401 }
     );
   }
 }

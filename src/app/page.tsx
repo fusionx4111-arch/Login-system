@@ -36,11 +36,18 @@ export default function LoginPage() {
 
   // Verify active session on mount
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const nextUrl = params.get('next') || params.get('redirect');
+
     async function checkSession() {
       try {
         const res = await fetch('/api/auth/me');
         const data = await res.json();
         if (data.success && data.user) {
+          if (nextUrl) {
+            window.location.assign(`/api/auth/redirect?next=${encodeURIComponent(nextUrl)}`);
+            return;
+          }
           setCurrentUser(data.user);
         }
       } catch {
@@ -67,6 +74,12 @@ export default function LoginPage() {
 
   const handleAuthSuccess = (user: User) => {
     setOtpFlow(null);
+    const params = new URLSearchParams(window.location.search);
+    const nextUrl = params.get('next') || params.get('redirect');
+    if (nextUrl) {
+      window.location.assign(`/api/auth/redirect?next=${encodeURIComponent(nextUrl)}`);
+      return;
+    }
     setCurrentUser(user);
   };
 

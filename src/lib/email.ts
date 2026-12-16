@@ -5,6 +5,7 @@ export interface EmailSendResult {
   messageId?: string;
   error?: string;
   previewUrl?: string;
+  devOtp?: string;
 }
 
 // In-memory dev log for inspectability
@@ -26,6 +27,13 @@ if (!global.__DEV_MESSAGES__) {
 }
 
 export function logDevMessage(to: string, type: 'email' | 'sms', otp: string) {
+  if (
+    process.env.NODE_ENV !== 'development' ||
+    process.env.ENABLE_DEV_OTP_INSPECTOR !== 'true'
+  ) {
+    return;
+  }
+
   const item: RecentDevMessage = {
     id: Math.random().toString(36).substring(2, 9),
     to,
@@ -57,17 +65,27 @@ export async function sendOtpEmail(to: string, otp: string): Promise<EmailSendRe
   const smtpPass = process.env.SMTP_PASS ? process.env.SMTP_PASS.replace(/\s+/g, '').trim() : undefined;
   const emailFrom = process.env.EMAIL_FROM || (smtpUser ? `"AuthPulse Security" <${smtpUser}>` : '"AuthPulse Security" <security@authpulse.io>');
 
-  logDevMessage(to, 'email', otp);
-  console.log(`\n======================================================`);
-  console.log(`📧 [EMAIL OTP DISPATCH] To: ${to}`);
-  console.log(`🔑 Verification Code: [ ${otp} ] (Valid for 5 mins)`);
-  console.log(`======================================================\n`);
+  if (process.env.NODE_ENV === 'development') {
+    logDevMessage(to, 'email', otp);
+    console.log(`\n======================================================`);
+    console.log(`📧 [EMAIL OTP DISPATCH] To: ${to}`);
+    console.log(`🔑 Verification Code: [ ${otp} ] (Valid for 5 mins)`);
+    console.log(`======================================================\n`);
+  }
 
   if (!smtpHost || !smtpUser || !smtpPass) {
+    if (process.env.NODE_ENV === 'production') {
+      return {
+        success: false,
+        error: 'Email delivery service is not configured on the server.',
+      };
+    }
+
     // Development fallback: SMTP not configured, return success with dev note
     return {
       success: true,
       messageId: `dev-${Date.now()}`,
+      devOtp: otp,
     };
   }
 
@@ -76,21 +94,21 @@ export async function sendOtpEmail(to: string, otp: string): Promise<EmailSendRe
     const transporter = nodemailer.createTransport(
       isGmail
         ? {
-            service: 'gmail',
-            auth: {
-              user: smtpUser,
-              pass: smtpPass,
-            },
-          }
+          service: 'gmail',
+          auth: {
+            user: smtpUser,
+            pass: smtpPass,
+          },
+        }
         : {
-            host: smtpHost,
-            port: smtpPort,
-            secure: smtpPort === 465,
-            auth: {
-              user: smtpUser,
-              pass: smtpPass,
-            },
-          }
+          host: smtpHost,
+          port: smtpPort,
+          secure: smtpPort === 465,
+          auth: {
+            user: smtpUser,
+            pass: smtpPass,
+          },
+        }
     );
 
     const htmlContent = `

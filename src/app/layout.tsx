@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import './globals.css';
 import { ToastProvider } from '@/components/Toast';
-import DevInspector from '@/components/DevInspector';
 
 export const metadata: Metadata = {
   title: 'AuthPulse | Modern Passwordless Authentication',

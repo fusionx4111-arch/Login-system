@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyOtp, findOrCreateUser, purgeExpiredRecords } from '@/lib/db';
 import { signSessionToken } from '@/lib/crypto';
+import { setSessionCookie } from '@/lib/session';
 import { VerifyOtpRequest } from '@/lib/types';
 
 export async function POST(req: NextRequest) {
@@ -55,16 +56,9 @@ export async function POST(req: NextRequest) {
       success: true,
       message: 'Authentication successful! Redirecting...',
       user,
-      token,
     });
 
-    response.cookies.set('auth_token', token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 7 * 24 * 60 * 60, // 7 days
-    });
+    setSessionCookie(response, token);
 
     return response;
   } catch (err: unknown) {
