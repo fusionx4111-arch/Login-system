@@ -10,10 +10,26 @@ import ProfileSetup from '@/components/ProfileSetup';
 import Modal from '@/components/Modal';
 import { User } from '@/lib/types';
 
+const redirectErrorMessages: Record<string, string> = {
+  redirect_not_configured:
+    'Add the PyqPoint website origin to ALLOWED_REDIRECT_ORIGINS on the login server, or set DEFAULT_REDIRECT_URL to an allowed PyqPoint URL.',
+  missing_sso_config:
+    'Cross-site sign-in needs INTERNAL_API_SECRET configured on both the login server and PyqPoint server.',
+};
+
 function getNextQueryParam(): string | null {
   if (typeof window === 'undefined') return null;
   const params = new URLSearchParams(window.location.search);
   return params.get('next') || params.get('redirect');
+}
+
+function getRedirectError(): string | null {
+  if (typeof window === 'undefined') return null;
+  const error = new URLSearchParams(window.location.search).get('auth_error');
+  return error
+    ? redirectErrorMessages[error] ||
+        'Sign-in could not redirect to PyqPoint. Please check the server configuration.'
+    : null;
 }
 
 function redirectToDestination(nextUrl: string | null) {
@@ -29,6 +45,7 @@ export default function LoginPage() {
   const [isRedirecting, setIsRedirecting] = useState(false);
   const [hasDefaultRedirect, setHasDefaultRedirect] = useState(false);
   const [activeTab, setActiveTab] = useState<'phone' | 'email'>('phone');
+  const redirectError = getRedirectError();
 
   // OTP Verification state
   const [otpFlow, setOtpFlow] = useState<{
@@ -147,15 +164,15 @@ export default function LoginPage() {
 
   if (isCheckingAuth || isRedirecting) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-950">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-indigo-500 to-indigo-700 animate-pulse flex items-center justify-center text-white font-bold text-lg shadow-lg shadow-indigo-500/30">
-            ✦
-          </div>
-          <p className="text-xs text-slate-400 font-medium">
-            {isRedirecting ? 'Redirecting to PyqPoint profile...' : 'Securing session...'}
-          </p>
+      <div className="auth-loader" role="status" aria-live="polite">
+        <div className="auth-loader-logo">
+          <img src="/pyq-point-logo.png" alt="" />
         </div>
+        <strong>PYQPoint</strong>
+        <div className="auth-loader-progress"><span /></div>
+        <p>
+          {isRedirecting ? 'Redirecting to PyqPoint profile...' : 'Securing session...'}
+        </p>
       </div>
     );
   }
@@ -166,21 +183,21 @@ export default function LoginPage() {
     <main className="min-h-screen w-full relative flex flex-col justify-between items-center py-8 px-4 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-indigo-950/40 via-slate-950 to-black overflow-hidden">
       {/* Background Decorative Ambient Glow */}
       <div
-        className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[550px] h-[550px] bg-gradient-to-tr from-indigo-600/15 via-purple-600/10 to-blue-500/10 blur-[130px] rounded-full pointer-events-none"
+        className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[550px] h-[550px] bg-gradient-to-tr from-blue-600/20 via-cyan-500/10 to-orange-400/10 blur-[130px] rounded-full pointer-events-none"
         aria-hidden="true"
       />
       <div
-        className="absolute bottom-10 right-10 w-[300px] h-[300px] bg-emerald-500/5 blur-[100px] rounded-full pointer-events-none"
+        className="absolute bottom-10 right-10 w-[300px] h-[300px] bg-cyan-400/10 blur-[100px] rounded-full pointer-events-none"
         aria-hidden="true"
       />
 
       {/* Top Header Logo */}
       <div className="relative z-10 flex items-center gap-2 pt-2 sm:pt-4">
-        <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-indigo-500 via-indigo-600 to-indigo-700 flex items-center justify-center text-white shadow-md shadow-indigo-500/30 font-bold text-sm">
-          ✦
+        <div className="w-10 h-10 rounded-xl bg-white flex items-center justify-center shadow-md shadow-blue-500/30">
+          <img src="/pyq-point-logo.png" alt="" className="w-9 h-9 object-contain" />
         </div>
         <span className="font-extrabold text-lg text-white tracking-tight">
-          Auth<span className="text-indigo-400">Pulse</span>
+          PYQ<span className="text-cyan-300">Point</span>
         </span>
       </div>
 
@@ -206,10 +223,16 @@ export default function LoginPage() {
                 <h1 className="text-xl font-extrabold text-white tracking-tight">
                   Profile Ready (@{currentUser.username})
                 </h1>
-                <p className="text-xs text-slate-400 leading-relaxed">
-                  You are signed in as <span className="text-slate-200 font-medium">{currentUser.email || currentUser.phone}</span>.
-                  Set <code className="text-indigo-300">DEFAULT_REDIRECT_URL</code> in your server environment to automatically redirect to your PyqPoint profile page.
-                </p>
+                {redirectError ? (
+                  <p role="alert" className="rounded-xl border border-amber-400/30 bg-amber-400/10 p-3 text-left text-xs leading-relaxed text-amber-100">
+                    {redirectError}
+                  </p>
+                ) : (
+                  <p className="text-xs text-slate-400 leading-relaxed">
+                    You are signed in as <span className="text-slate-200 font-medium">{currentUser.email || currentUser.phone}</span>.
+                    Set <code className="text-cyan-300">DEFAULT_REDIRECT_URL</code> in your server environment to automatically redirect to your PyqPoint profile page.
+                  </p>
+                )}
               </div>
               <button
                 type="button"

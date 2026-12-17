@@ -18,11 +18,12 @@ try {
   await transporter.verify();
   console.log('✅ Gmail SMTP credentials successfully verified by Google!');
 
-  console.log('2. Sending a test AuthPulse OTP verification email to ' + user + '...');
+  const target = 'spmchso@gmail.com';
+  console.log('2. Sending a test AuthPulse OTP verification email to ' + target + '...');
   const testOtp = '749215';
   const info = await transporter.sendMail({
     from: '"AuthPulse Security" <fusionx4111@gmail.com>',
-    to: user,
+    to: target,
     subject: `${testOtp} is your AuthPulse verification code`,
     text: `Your AuthPulse verification code is: ${testOtp}. It expires in 5 minutes.`,
     html: `

@@ -3,9 +3,14 @@ import { verifySessionToken } from '@/lib/crypto';
 import { createSsoCode, getUserById } from '@/lib/db';
 import { getSessionTokenFromRequest, resolvePostAuthRedirectUrl } from '@/lib/session';
 
-function buildLoginRedirect(origin: string, nextParam: string | null): NextResponse {
+function buildLoginRedirect(
+  origin: string,
+  nextParam: string | null,
+  authError?: string
+): NextResponse {
   const loginUrl = new URL('/', origin);
   if (nextParam) loginUrl.searchParams.set('next', nextParam);
+  if (authError) loginUrl.searchParams.set('auth_error', authError);
   return NextResponse.redirect(loginUrl);
 }
 
@@ -29,7 +34,7 @@ export async function GET(req: NextRequest) {
   }
 
   if (!safeTarget) {
-    return buildLoginRedirect(req.nextUrl.origin, nextParam);
+    return buildLoginRedirect(req.nextUrl.origin, null, 'redirect_not_configured');
   }
 
   const destination = safeTarget.startsWith('/')
@@ -46,7 +51,7 @@ export async function GET(req: NextRequest) {
   // Issue a 60s single-use code to the target's callback.
   if (!process.env.INTERNAL_API_SECRET?.trim()) {
     console.error('INTERNAL_API_SECRET is required for cross-origin SSO code exchange.');
-    return buildLoginRedirect(req.nextUrl.origin, nextParam);
+    return buildLoginRedirect(req.nextUrl.origin, null, 'missing_sso_config');
   }
 
   const code = await createSsoCode(user.id, destination.origin);

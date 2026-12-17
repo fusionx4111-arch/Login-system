@@ -108,6 +108,22 @@ a `NEXT_PUBLIC_` variable or commit it to source control.
 
 > **Note for Local Testing**: When external SMTP or SMS credentials are left blank in `.env.local`, AuthPulse operates in **Dev Mode**: OTPs are logged directly in the terminal and displayed in the bottom-left **Dev OTP Inspector** drawer with a 1-click **Auto-Fill & Verify** button for rapid testing!
 
+### Connect login to the PyqPoint website
+
+For deployments on separate domains (including separate `*.vercel.app` domains),
+configure both projects:
+
+- **Login project:** Set `ALLOWED_REDIRECT_ORIGINS` to the exact PyqPoint website
+  origin (scheme and hostname only, for example `https://pyqpoint.example.com`).
+  Set `INTERNAL_API_SECRET` to a private random value of at least 32 characters.
+- **PyqPoint website project:** Set `AUTH_SITE_URL` to this login deployment's
+  origin and set `INTERNAL_API_SECRET` to the same value as the login project.
+  The website's SSO callback defaults to `/api/auth/callback`.
+
+Set these variables in the production deployment environment, not in client-side
+configuration. If the origin is not allowlisted or the secret is missing, sign-in
+will stop and show a configuration error instead of retrying the redirect forever.
+
 ---
 
 ## 📁 Project Architecture

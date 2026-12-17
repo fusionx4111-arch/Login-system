@@ -3,9 +3,9 @@ import './globals.css';
 import { ToastProvider } from '@/components/Toast';
 
 export const metadata: Metadata = {
-  title: 'AuthPulse | Modern Passwordless Authentication',
+  title: 'PYQPoint | Sign in',
   description:
-    'Secure, passwordless authentication with Phone OTP, Email OTP, and Google OAuth 2.0.',
+    'Sign in to PYQPoint with Google, email, or phone.',
 };
 
 export default function RootLayout({
