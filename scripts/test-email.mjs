@@ -23,9 +23,12 @@ try {
   await transporter.verify();
   console.log('SMTP credentials verified.');
 
-  const from = process.env.EMAIL_FROM?.trim() || `"PYQPoint" <${user}>`;
+  const configuredFrom = process.env.EMAIL_FROM?.trim();
+  const fromAddress =
+    configuredFrom?.match(/<([^<>]+)>/)?.[1]?.trim() ||
+    (configuredFrom?.includes('@') ? configuredFrom : user);
   const info = await transporter.sendMail({
-    from,
+    from: { name: 'PYQPoint Security', address: fromAddress },
     to: target,
     subject: 'PYQPoint email delivery test',
     text: 'This is a test message to confirm that PYQPoint email delivery is configured.',

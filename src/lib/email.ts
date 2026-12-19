@@ -62,7 +62,12 @@ export async function sendOtpEmail(to: string, otp: string): Promise<EmailSendRe
   const smtpPort = process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT, 10) : 587;
   const smtpUser = process.env.SMTP_USER?.trim();
   const smtpPass = process.env.SMTP_PASS ? process.env.SMTP_PASS.replace(/\s+/g, '').trim() : undefined;
-  const emailFrom = process.env.EMAIL_FROM?.trim() || (smtpUser ? `"PYQPoint" <${smtpUser}>` : 'PYQPoint');
+  const configuredFrom = process.env.EMAIL_FROM?.trim();
+  const configuredAddress = configuredFrom?.match(/<([^<>]+)>/)?.[1]?.trim();
+  const senderAddress = configuredAddress || (configuredFrom?.includes('@') ? configuredFrom : smtpUser);
+  const emailFrom = senderAddress
+    ? { name: 'PYQPoint Security', address: senderAddress }
+    : 'PYQPoint Security';
 
   if (process.env.NODE_ENV === 'development') {
     logDevMessage(to, 'email', otp);

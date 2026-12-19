@@ -90,7 +90,7 @@ SMTP_PORT=587
 SMTP_USER=your-email@gmail.com
 SMTP_PASS=your-16-char-gmail-app-password
 # Optional; if omitted, PYQPoint uses SMTP_USER as the From address.
-EMAIL_FROM="PYQPoint" <your-email@gmail.com>
+EMAIL_FROM="PYQPoint Security" <your-email@gmail.com>
 
 # SMS Delivery (Twilio)
 TWILIO_ACCOUNT_SID=your-twilio-sid
@@ -116,7 +116,7 @@ Verification on the account, create a Google App Password, and update
 `SMTP_USER` and `SMTP_PASS` in `.env.local` (or the deployment's server-side
 environment settings). Never use your regular Gmail password or commit these
 credentials. Leave `EMAIL_FROM` blank to use the configured Gmail address with
-the PYQPoint display name; if you set it, use that same Gmail address.
+the PYQPoint Security display name; if you set it, use that same Gmail address.
 
 Changing the email wording cannot guarantee inbox placement. For production,
 use a consistent sender and a transactional email provider on a domain you
