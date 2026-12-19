@@ -1,46 +1,38 @@
 import nodemailer from 'nodemailer';
 
-console.log('Testing Gmail SMTP connection and OTP delivery...');
+const smtpHost = process.env.SMTP_HOST?.trim() || 'smtp.gmail.com';
+const smtpPort = process.env.SMTP_PORT ? Number(process.env.SMTP_PORT) : 587;
+const user = process.env.SMTP_USER?.trim();
+const pass = process.env.SMTP_PASS?.replace(/\s+/g, '').trim();
+const target = process.env.EMAIL_TEST_TO?.trim();
 
-const user = 'fusionx4111@gmail.com';
-const pass = 'aiyddkcgmxszotnk';
+if (!user || !pass || !target) {
+  console.error('Set SMTP_USER, SMTP_PASS, and EMAIL_TEST_TO before running this test.');
+  process.exit(1);
+}
 
-const transporter = nodemailer.createTransport({
-  service: 'gmail',
-  auth: {
-    user,
-    pass,
-  },
-});
+const isGmail = smtpHost.includes('gmail.com');
+const transporter = nodemailer.createTransport(
+  isGmail
+    ? { service: 'gmail', auth: { user, pass } }
+    : { host: smtpHost, port: smtpPort, secure: smtpPort === 465, auth: { user, pass } }
+);
 
 try {
-  console.log('1. Verifying SMTP credentials with Google Mail servers...');
+  console.log(`Verifying SMTP credentials for ${user}...`);
   await transporter.verify();
-  console.log('✅ Gmail SMTP credentials successfully verified by Google!');
+  console.log('SMTP credentials verified.');
 
-  const target = 'spmchso@gmail.com';
-  console.log('2. Sending a test AuthPulse OTP verification email to ' + target + '...');
-  const testOtp = '749215';
+  const from = process.env.EMAIL_FROM?.trim() || `"PYQPoint" <${user}>`;
   const info = await transporter.sendMail({
-    from: '"AuthPulse Security" <fusionx4111@gmail.com>',
+    from,
     to: target,
-    subject: `${testOtp} is your AuthPulse verification code`,
-    text: `Your AuthPulse verification code is: ${testOtp}. It expires in 5 minutes.`,
-    html: `
-      <div style="font-family: Arial, sans-serif; padding: 24px; max-width: 500px; border: 1px solid #e2e8f0; border-radius: 12px;">
-        <h2 style="color: #4f46e5;">✦ AuthPulse Verification Code</h2>
-        <p style="color: #475569;">Your 6-digit verification code is:</p>
-        <div style="background: #f1f5f9; padding: 16px; border-radius: 8px; font-size: 32px; font-weight: bold; letter-spacing: 6px; text-align: center; color: #4338ca;">
-          ${testOtp}
-        </div>
-        <p style="color: #64748b; font-size: 13px; margin-top: 16px;">This code expires in 5 minutes. Do not share this code with anyone.</p>
-      </div>
-    `,
+    subject: 'PYQPoint email delivery test',
+    text: 'This is a test message to confirm that PYQPoint email delivery is configured.',
   });
 
-  console.log('✅ Verification email sent successfully!');
-  console.log('Message ID:', info.messageId);
-  console.log('Envelope:', info.envelope);
+  console.log('Test email sent successfully. Message ID:', info.messageId);
 } catch (err) {
-  console.error('❌ Gmail SMTP error:', err.message);
+  console.error('SMTP test failed:', err instanceof Error ? err.message : err);
+  process.exitCode = 1;
 }

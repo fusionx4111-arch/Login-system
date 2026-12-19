@@ -1,4 +1,4 @@
-# AuthPulse | Modern Passwordless Authentication System
+# PYQPoint | Modern Passwordless Authentication System
 
 A modern, production-ready, fully responsive **Login and Authentication Platform** built with **Next.js 15 (App Router)**, **TypeScript**, and **Tailwind CSS**.
 
@@ -84,12 +84,13 @@ NEXT_PUBLIC_GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
 GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=your-google-client-secret
 
-# Email Delivery (SMTP e.g., Gmail, Resend, SendGrid)
+# Email Delivery (one Gmail SMTP sender)
 SMTP_HOST=smtp.gmail.com
 SMTP_PORT=587
 SMTP_USER=your-email@gmail.com
 SMTP_PASS=your-16-char-gmail-app-password
-EMAIL_FROM="AuthPulse Security" <security@authpulse.io>
+# Optional; if omitted, PYQPoint uses SMTP_USER as the From address.
+EMAIL_FROM="PYQPoint" <your-email@gmail.com>
 
 # SMS Delivery (Twilio)
 TWILIO_ACCOUNT_SID=your-twilio-sid
@@ -106,7 +107,23 @@ For deployment, set `DATABASE_URL` in the Railway app service using the MySQL
 service's private connection URL. Keep the URL server-side; do not expose it through
 a `NEXT_PUBLIC_` variable or commit it to source control.
 
-> **Note for Local Testing**: When external SMTP or SMS credentials are left blank in `.env.local`, AuthPulse operates in **Dev Mode**: OTPs are logged directly in the terminal and displayed in the bottom-left **Dev OTP Inspector** drawer with a 1-click **Auto-Fill & Verify** button for rapid testing!
+> **Note for Local Testing**: When external SMTP or SMS credentials are left blank in `.env.local`, PYQPoint operates in **Dev Mode**: OTPs are logged directly in the terminal and displayed in the bottom-left **Dev OTP Inspector** drawer with a 1-click **Auto-Fill & Verify** button for rapid testing!
+
+### Configure the OTP email sender
+
+The app uses one active SMTP sender. To switch Gmail accounts, enable 2-Step
+Verification on the account, create a Google App Password, and update
+`SMTP_USER` and `SMTP_PASS` in `.env.local` (or the deployment's server-side
+environment settings). Never use your regular Gmail password or commit these
+credentials. Leave `EMAIL_FROM` blank to use the configured Gmail address with
+the PYQPoint display name; if you set it, use that same Gmail address.
+
+Changing the email wording cannot guarantee inbox placement. For production,
+use a consistent sender and a transactional email provider on a domain you
+control, with SPF, DKIM, and DMARC configured and aligned with the From address.
+Avoid rotating Gmail accounts to try to bypass spam filtering; it can reduce
+sender trust. Review the provider's delivery logs and the domain's authentication
+records when messages land in Spam.
 
 ### Connect login to the PyqPoint website
 
