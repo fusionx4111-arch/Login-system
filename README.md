@@ -107,6 +107,10 @@ For deployment, set `DATABASE_URL` in the Railway app service using the MySQL
 service's private connection URL. Keep the URL server-side; do not expose it through
 a `NEXT_PUBLIC_` variable or commit it to source control.
 
+The `/api/auth/student-profile` endpoint stores each user's PYQPoint academic
+profile in the `auth_student_profiles` table, which is created on first use. The
+MySQL account must have permission to create tables.
+
 > **Note for Local Testing**: When external SMTP or SMS credentials are left blank in `.env.local`, PYQPoint operates in **Dev Mode**: OTPs are logged directly in the terminal and displayed in the bottom-left **Dev OTP Inspector** drawer with a 1-click **Auto-Fill & Verify** button for rapid testing!
 
 ### Configure the OTP email sender

@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import { createPool, Pool, RowDataPacket } from 'mysql2/promise';
-import { User, AuthMethod } from './types';
+import { User, AuthMethod, StudentProfile, StudentProfileInput } from './types';
 import { generateSalt, hashOtp, verifyOtpHash } from './crypto';
 import { validateUsername } from './profile';
 
@@ -52,9 +52,20 @@ interface LastSentOtpRow extends RowDataPacket {
   last_sent_at: number | string;
 }
 
+interface StudentProfileRow extends RowDataPacket {
+  display_name: string;
+  target_exam: string;
+  school: string;
+  target_score: string;
+  daily_goal: number | string;
+  focus_subjects: string;
+  updated_at: Date | string;
+}
+
 declare global {
   var authMysqlPool: Pool | undefined;
   var authProfileSchemaReady: Promise<void> | undefined;
+  var authStudentProfileSchemaReady: Promise<void> | undefined;
 }
 
 function getPool(): Pool {
@@ -198,6 +209,32 @@ async function ensureUserProfileColumns(): Promise<void> {
   }
 
   await globalThis.authProfileSchemaReady;
+}
+
+async function ensureStudentProfileSchema(): Promise<void> {
+  if (!globalThis.authStudentProfileSchemaReady) {
+    globalThis.authStudentProfileSchemaReady = getPool()
+      .execute(
+        `CREATE TABLE IF NOT EXISTS auth_student_profiles (
+          user_id VARCHAR(36) NOT NULL PRIMARY KEY,
+          display_name VARCHAR(80) NOT NULL,
+          target_exam VARCHAR(120) NOT NULL,
+          school VARCHAR(100) NOT NULL,
+          target_score VARCHAR(30) NOT NULL,
+          daily_goal SMALLINT UNSIGNED NOT NULL,
+          focus_subjects VARCHAR(120) NOT NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
+      )
+      .then(() => undefined)
+      .catch((error: unknown) => {
+        globalThis.authStudentProfileSchemaReady = undefined;
+        throw error;
+      });
+  }
+
+  await globalThis.authStudentProfileSchemaReady;
 }
 
 export async function purgeExpiredRecords(): Promise<void> {
@@ -608,6 +645,66 @@ export async function getUserById(id: string): Promise<User | undefined> {
     [id]
   );
   return rows[0] ? mapUser(rows[0]) : undefined;
+}
+
+function mapStudentProfile(row: StudentProfileRow): StudentProfile {
+  return {
+    displayName: row.display_name,
+    targetExam: row.target_exam,
+    school: row.school,
+    targetScore: row.target_score,
+    dailyGoal: Number(row.daily_goal),
+    focusSubjects: row.focus_subjects,
+    updatedAt: toIsoString(row.updated_at),
+  };
+}
+
+export async function getStudentProfile(userId: string): Promise<StudentProfile | null> {
+  await ensureStudentProfileSchema();
+  const [rows] = await getPool().execute<StudentProfileRow[]>(
+    'SELECT * FROM auth_student_profiles WHERE user_id = ? LIMIT 1',
+    [userId]
+  );
+  return rows[0] ? mapStudentProfile(rows[0]) : null;
+}
+
+export async function saveStudentProfile(
+  userId: string,
+  profile: StudentProfileInput
+): Promise<StudentProfile> {
+  await ensureStudentProfileSchema();
+  const pool = getPool();
+  await pool.execute(
+    `INSERT INTO auth_student_profiles
+      (user_id, display_name, target_exam, school, target_score, daily_goal, focus_subjects)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE
+      display_name = VALUES(display_name),
+      target_exam = VALUES(target_exam),
+      school = VALUES(school),
+      target_score = VALUES(target_score),
+      daily_goal = VALUES(daily_goal),
+      focus_subjects = VALUES(focus_subjects)`,
+    [
+      userId,
+      profile.displayName,
+      profile.targetExam,
+      profile.school,
+      profile.targetScore,
+      profile.dailyGoal,
+      profile.focusSubjects,
+    ]
+  );
+
+  const [rows] = await pool.execute<StudentProfileRow[]>(
+    'SELECT * FROM auth_student_profiles WHERE user_id = ? LIMIT 1',
+    [userId]
+  );
+  if (!rows[0]) {
+    throw new Error('Student profile was not saved.');
+  }
+
+  return mapStudentProfile(rows[0]);
 }
 
 export async function isUsernameAvailable(

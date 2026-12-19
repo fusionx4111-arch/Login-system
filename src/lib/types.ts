@@ -26,6 +26,19 @@ export interface CompleteProfileRequest {
   examTarget?: string;
 }
 
+export interface StudentProfileInput {
+  displayName: string;
+  targetExam: string;
+  school: string;
+  targetScore: string;
+  dailyGoal: number;
+  focusSubjects: string;
+}
+
+export interface StudentProfile extends StudentProfileInput {
+  updatedAt: string;
+}
+
 export interface StoredOtp {
   id: string;
   identifier: string; // E.164 phone or lowercase email
