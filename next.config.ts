@@ -25,6 +25,9 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  outputFileTracingIncludes: {
+    "/api/auth/send-otp": ["./public/pyq-point-logo.png"],
+  },
   images: {
     remotePatterns: [
       {

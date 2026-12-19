@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import { join } from 'node:path';
 
 export interface EmailSendResult {
   success: boolean;
@@ -127,6 +128,7 @@ export async function sendOtpEmail(to: string, otp: string): Promise<EmailSendRe
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e5e9f2;border-radius:12px;">
           <tr>
             <td style="padding:32px 28px;text-align:center;">
+              <img src="cid:pyqpoint-logo" alt="PYQPoint logo" width="80" height="80" style="display:block;margin:0 auto 16px;object-fit:contain;">
               <p style="margin:0 0 24px;color:#4338ca;font-size:22px;font-weight:700;">PYQPoint</p>
               <h1 style="margin:0 0 10px;font-size:23px;line-height:1.3;color:#172033;">Your sign-in code</h1>
               <p style="margin:0;color:#586174;font-size:15px;line-height:1.6;">Enter this one-time code to securely sign in to your PYQPoint account.</p>
@@ -154,6 +156,14 @@ export async function sendOtpEmail(to: string, otp: string): Promise<EmailSendRe
       subject: 'Your PYQPoint sign-in code',
       text: `Your PYQPoint sign-in code is ${otp}. It expires in 5 minutes. Never share this code with anyone. PYQPoint will never ask you to disclose it. If you did not request this code, you can ignore this email.`,
       html: htmlContent,
+      attachments: [
+        {
+          filename: 'pyq-point-logo.png',
+          path: join(process.cwd(), 'public', 'pyq-point-logo.png'),
+          cid: 'pyqpoint-logo',
+          contentDisposition: 'inline',
+        },
+      ],
     });
 
     return {
