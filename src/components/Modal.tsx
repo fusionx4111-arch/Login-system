@@ -39,7 +39,7 @@ export default function Modal({ isOpen, onClose, title, type }: ModalProps) {
           {type === 'terms' ? (
             <>
               <p>
-                Welcome to <strong>AuthPulse</strong>. By accessing our passwordless authentication platform, you agree
+                Welcome to <strong>PYQPoint</strong>. By accessing our passwordless authentication platform, you agree
                 to be bound by these Terms and Conditions.
               </p>
               <h4 className="font-semibold text-white text-sm">1. Account Security & OTP Delivery</h4>
@@ -61,7 +61,7 @@ export default function Modal({ isOpen, onClose, title, type }: ModalProps) {
           ) : (
             <>
               <p>
-                At <strong>AuthPulse</strong>, we are committed to safeguarding your privacy and personal data through
+                At <strong>PYQPoint</strong>, we are committed to safeguarding your privacy and personal data through
                 strict security measures.
               </p>
               <h4 className="font-semibold text-white text-sm">1. Data We Collect</h4>

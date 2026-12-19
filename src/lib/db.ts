@@ -555,7 +555,7 @@ export async function findOrCreateUser({
       name || (cleanEmail ? cleanEmail.split('@')[0] : `User ${cleanPhone?.slice(-4) || 'New'}`);
     const userAvatar =
       avatar ||
-      `https://api.dicebear.com/7.x/avataaars/svg?seed=${cleanEmail || cleanPhone || 'AuthPulse'}`;
+      `https://api.dicebear.com/7.x/avataaars/svg?seed=${cleanEmail || cleanPhone || 'PYQPoint'}`;
 
     await connection.execute(
       `INSERT INTO auth_users

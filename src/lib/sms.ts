@@ -21,7 +21,7 @@ export async function sendOtpSms(phone: string, otp: string): Promise<SmsSendRes
     console.log(`\n======================================================`);
     console.log(`📱 [SMS OTP DISPATCH] To: ${phone}`);
     console.log(`🔑 Verification Code: [ ${otp} ] (Valid for 5 mins)`);
-    console.log(`💬 Message: "Your AuthPulse code is ${otp}. Valid for 5 mins."`);
+    console.log(`💬 Message: "Your PYQPoint sign-in code is ${otp}. It expires in 5 minutes. Do not share it."`);
     console.log(`======================================================\n`);
   }
 
@@ -61,7 +61,7 @@ export async function sendOtpSms(phone: string, otp: string): Promise<SmsSendRes
       const params = new URLSearchParams();
       params.append('To', phone);
       params.append('From', twilioPhone);
-      params.append('Body', `Your AuthPulse verification code is ${otp}. It expires in 5 minutes.`);
+      params.append('Body', `Your PYQPoint sign-in code is ${otp}. It expires in 5 minutes. Do not share it.`);
 
       const res = await fetch(
         `https://api.twilio.com/2010-04-01/Accounts/${twilioSid}/Messages.json`,

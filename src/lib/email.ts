@@ -56,14 +56,13 @@ export function getRecentDevMessages() {
  */
 export async function sendOtpEmail(to: string, otp: string): Promise<EmailSendResult> {
   let smtpHost = process.env.SMTP_HOST?.trim();
-  // Auto-correct common typo 'smpt.gmail.com' -> 'smtp.gmail.com'
   if (smtpHost === 'smpt.gmail.com') {
     smtpHost = 'smtp.gmail.com';
   }
   const smtpPort = process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT, 10) : 587;
   const smtpUser = process.env.SMTP_USER?.trim();
   const smtpPass = process.env.SMTP_PASS ? process.env.SMTP_PASS.replace(/\s+/g, '').trim() : undefined;
-  const emailFrom = process.env.EMAIL_FROM || (smtpUser ? `"AuthPulse Security" <${smtpUser}>` : '"AuthPulse Security" <security@authpulse.io>');
+  const emailFrom = process.env.EMAIL_FROM?.trim() || (smtpUser ? `"PYQPoint" <${smtpUser}>` : 'PYQPoint');
 
   if (process.env.NODE_ENV === 'development') {
     logDevMessage(to, 'email', otp);
@@ -113,45 +112,33 @@ export async function sendOtpEmail(to: string, otp: string): Promise<EmailSendRe
 
     const htmlContent = `
       <!DOCTYPE html>
-      <html>
+      <html lang="en">
       <head>
         <meta charset="utf-8">
-        <title>Your AuthPulse Verification Code</title>
-        <style>
-          body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; margin: 0; padding: 24px; color: #1e293b; }
-          .container { max-width: 520px; margin: 0 auto; background: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0; padding: 36px 32px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); }
-          .header { text-align: center; margin-bottom: 28px; }
-          .brand { display: inline-flex; align-items: center; gap: 8px; font-size: 22px; font-weight: 700; color: #4f46e5; }
-          .title { font-size: 22px; font-weight: 700; color: #0f172a; margin: 16px 0 8px; }
-          .subtitle { color: #64748b; font-size: 15px; margin: 0; }
-          .otp-card { background: #f1f5f9; border: 2px dashed #cbd5e1; border-radius: 12px; padding: 20px; text-align: center; margin: 28px 0; }
-          .otp-code { font-size: 38px; font-weight: 800; letter-spacing: 8px; color: #4338ca; font-family: monospace; }
-          .expiry-note { font-size: 13px; color: #64748b; margin-top: 8px; }
-          .security-callout { background: #fffbeb; border-left: 4px solid #f59e0b; padding: 12px 16px; border-radius: 6px; font-size: 13px; color: #92400e; margin: 20px 0; }
-          .footer { text-align: center; font-size: 12px; color: #94a3b8; margin-top: 32px; border-top: 1px solid #f1f5f9; padding-top: 16px; }
-        </style>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Your PYQPoint sign-in code</title>
       </head>
-      <body>
-        <div class="container">
-          <div class="header">
-            <div class="brand">✦ AuthPulse</div>
-            <h1 class="title">Verification Code</h1>
-            <p class="subtitle">Use this one-time passcode (OTP) to securely sign in.</p>
-          </div>
-          <div class="otp-card">
-            <div class="otp-code">${otp}</div>
-            <div class="expiry-note">This code expires in <strong>5 minutes</strong>.</div>
-          </div>
-          <div class="security-callout">
-            <strong>Security Alert:</strong> Never share this 6-digit code with anyone. AuthPulse staff will never ask for your verification code.
-          </div>
-          <p style="font-size: 14px; color: #475569; line-height: 1.5;">
-            If you did not request this login code, you can safely ignore this email. Someone may have entered your email address by mistake.
-          </p>
-          <div class="footer">
-            © ${new Date().getFullYear()} AuthPulse Security Inc. • All rights reserved.
-          </div>
-        </div>
+      <body style="margin:0;padding:24px;background-color:#f4f6fb;font-family:Arial,Helvetica,sans-serif;color:#172033;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e5e9f2;border-radius:12px;">
+          <tr>
+            <td style="padding:32px 28px;text-align:center;">
+              <p style="margin:0 0 24px;color:#4338ca;font-size:22px;font-weight:700;">PYQPoint</p>
+              <h1 style="margin:0 0 10px;font-size:23px;line-height:1.3;color:#172033;">Your sign-in code</h1>
+              <p style="margin:0;color:#586174;font-size:15px;line-height:1.6;">Enter this one-time code to securely sign in to your PYQPoint account.</p>
+              <div style="margin:26px 0 14px;padding:18px 12px;background:#f5f7fc;border:1px solid #dfe4ef;border-radius:8px;color:#3730a3;font-family:Arial,Helvetica,sans-serif;font-size:36px;font-weight:700;letter-spacing:8px;">${otp}</div>
+              <p style="margin:0;color:#586174;font-size:14px;">This code expires in <strong>5 minutes</strong>.</p>
+              <p style="margin:24px 0 0;padding:12px 14px;background:#fff9e8;border-left:3px solid #e6a700;text-align:left;color:#594719;font-size:13px;line-height:1.5;">
+                Never share this code. PYQPoint will never ask you to disclose it.
+              </p>
+              <p style="margin:22px 0 0;text-align:left;color:#586174;font-size:14px;line-height:1.6;">
+                If you did not request this code, you can ignore this email. Your account remains secure.
+              </p>
+              <p style="margin:28px 0 0;padding-top:16px;border-top:1px solid #edf0f5;color:#8a93a3;font-size:12px;">
+                This is an automated security email from PYQPoint.
+              </p>
+            </td>
+          </tr>
+        </table>
       </body>
       </html>
     `;
@@ -159,8 +146,8 @@ export async function sendOtpEmail(to: string, otp: string): Promise<EmailSendRe
     const info = await transporter.sendMail({
       from: emailFrom,
       to,
-      subject: `${otp} is your AuthPulse verification code`,
-      text: `Your AuthPulse verification code is: ${otp}. It expires in 5 minutes. Do not share this code with anyone.`,
+      subject: 'Your PYQPoint sign-in code',
+      text: `Your PYQPoint sign-in code is ${otp}. It expires in 5 minutes. Never share this code with anyone. PYQPoint will never ask you to disclose it. If you did not request this code, you can ignore this email.`,
       html: htmlContent,
     });
 
