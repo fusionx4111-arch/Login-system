@@ -40,6 +40,7 @@ Featuring three authentication methods:
 - **Timing-Safe Equality**: Verification uses `crypto.timingSafeEqual` to eliminate timing attacks.
 - **5-Minute Expiry**: OTP records expire strictly after 5 minutes and are automatically purged.
 - **Session Security**: Signed JWT session tokens with HTTP-only, SameSite cookies.
+- **Student Profile Storage**: PYQPoint academic profiles are saved per authenticated user in MySQL and returned only to the owner.
 
 ### 5. 🎨 Modern SaaS UI / UX
 - Centered glassmorphic card with gradient background and ambient mesh glow.
@@ -107,6 +108,11 @@ For deployment, set `DATABASE_URL` in the Railway app service using the MySQL
 service's private connection URL. Keep the URL server-side; do not expose it through
 a `NEXT_PUBLIC_` variable or commit it to source control.
 
+The authenticated `/api/auth/student-profile` endpoint creates the
+`auth_student_profiles` table on first use. The MySQL account must have
+permission to create tables; profile records are keyed by the verified session
+user ID.
+
 > **Note for Local Testing**: When external SMTP or SMS credentials are left blank in `.env.local`, PYQPoint operates in **Dev Mode**: OTPs are logged directly in the terminal and displayed in the bottom-left **Dev OTP Inspector** drawer with a 1-click **Auto-Fill & Verify** button for rapid testing!
 
 ### Configure the OTP email sender
@@ -134,7 +140,8 @@ configure both projects:
   origin (scheme and hostname only, for example `https://pyqpoint.example.com`).
   Set `INTERNAL_API_SECRET` to a private random value of at least 32 characters.
 - **PyqPoint website project:** Set `AUTH_SITE_URL` to this login deployment's
-  origin and set `INTERNAL_API_SECRET` to the same value as the login project.
+  origin, set `JWT_SECRET` to the same session-signing secret used by the login
+  project, and set `INTERNAL_API_SECRET` to the same value as the login project.
   The website's SSO callback defaults to `/api/auth/callback`.
 
 Set these variables in the production deployment environment, not in client-side

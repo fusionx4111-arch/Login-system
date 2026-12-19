@@ -8,7 +8,7 @@ import GoogleAuth from '@/components/GoogleAuth';
 import OtpVerification from '@/components/OtpVerification';
 import ProfileSetup from '@/components/ProfileSetup';
 import Modal from '@/components/Modal';
-import { User } from '@/lib/types';
+import { AuthMode, User } from '@/lib/types';
 
 const redirectErrorMessages: Record<string, string> = {
   redirect_not_configured:
@@ -45,6 +45,8 @@ export default function LoginPage() {
   const [isRedirecting, setIsRedirecting] = useState(false);
   const [hasDefaultRedirect, setHasDefaultRedirect] = useState(false);
   const [activeTab, setActiveTab] = useState<'phone' | 'email'>('phone');
+  const [authMode, setAuthMode] = useState<AuthMode>('login');
+  const [logoutError, setLogoutError] = useState('');
   const redirectError = getRedirectError();
 
   // OTP Verification state
@@ -53,6 +55,7 @@ export default function LoginPage() {
     type: 'phone' | 'email';
     identifier: string;
     countdown: number;
+    mode: AuthMode;
   } | null>(null);
 
   // Modals
@@ -104,13 +107,15 @@ export default function LoginPage() {
   const handleOtpSent = (
     type: 'phone' | 'email',
     identifier: string,
-    retryAfter: number
+    retryAfter: number,
+    mode: AuthMode
   ) => {
     setOtpFlow({
       isActive: true,
       type,
       identifier,
       countdown: retryAfter,
+      mode,
     });
   };
 
@@ -153,10 +158,15 @@ export default function LoginPage() {
 
   const handleLogout = async () => {
     try {
-      await fetch('/api/auth/logout', { method: 'POST' });
+      const response = await fetch('/api/auth/logout', { method: 'POST' });
+      if (!response.ok) {
+        throw new Error('The server could not end your session. Please try again.');
+      }
     } catch {
-      // Ignore network error during logout
+      setLogoutError('Could not sign out. Check your connection and try again.');
+      return;
     }
+    setLogoutError('');
     setCurrentUser(null);
     setOtpFlow(null);
     setIsRedirecting(false);
@@ -246,6 +256,29 @@ export default function LoginPage() {
           ) : !otpFlow?.isActive ? (
             /* Login Form View */
             <div className="space-y-6">
+              <div
+                className="grid grid-cols-2 p-1 bg-slate-950/70 border border-slate-800/80 rounded-xl"
+                role="tablist"
+                aria-label="Choose login or sign up"
+              >
+                {(['login', 'signup'] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    role="tab"
+                    aria-selected={authMode === mode}
+                    onClick={() => setAuthMode(mode)}
+                    className={`py-2.5 px-3 rounded-lg text-xs font-semibold transition-all ${
+                      authMode === mode
+                        ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {mode === 'login' ? 'Log in' : 'Sign up'}
+                  </button>
+                ))}
+              </div>
+
               {/* Header */}
               <div className="text-center space-y-1.5">
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-indigo-950/80 border border-indigo-500/30 text-indigo-300 mb-1">
@@ -253,16 +286,21 @@ export default function LoginPage() {
                   <span>Passwordless Experience</span>
                 </div>
                 <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-                  Welcome Back!
+                  {authMode === 'login' ? 'Welcome Back!' : 'Create your account'}
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-400">
-                  Sign in to continue to your PyqPoint account.
+                  {authMode === 'login'
+                    ? 'Log in to continue to your PyqPoint account.'
+                    : 'Sign up for a new PyqPoint account.'}
                 </p>
               </div>
 
               {/* Quick Google Sign In */}
               <div>
-                <GoogleAuth onSuccess={handleAuthSuccess} />
+                <GoogleAuth mode={authMode} onSuccess={handleAuthSuccess} />
+                <p className="mt-2 text-center text-[11px] text-slate-400">
+                  Choose a saved Google account or use a different account.
+                </p>
               </div>
 
               {/* Divider */}
@@ -307,13 +345,13 @@ export default function LoginPage() {
                 {activeTab === 'phone' ? (
                   <PhoneAuth
                     onOtpSent={(phone, retryAfter) =>
-                      handleOtpSent('phone', phone, retryAfter)
+                    handleOtpSent('phone', phone, retryAfter, authMode)
                     }
                   />
                 ) : (
                   <EmailAuth
                     onOtpSent={(email, retryAfter) =>
-                      handleOtpSent('email', email, retryAfter)
+                    handleOtpSent('email', email, retryAfter, authMode)
                     }
                   />
                 )}
@@ -337,8 +375,13 @@ export default function LoginPage() {
             <OtpVerification
               type={otpFlow.type}
               identifier={otpFlow.identifier}
+              mode={otpFlow.mode}
               initialCountdown={otpFlow.countdown}
               onBack={() => setOtpFlow(null)}
+              onModeChange={(mode) => {
+                setAuthMode(mode);
+                setOtpFlow((current) => (current ? { ...current, mode } : current));
+              }}
               onSuccess={handleAuthSuccess}
             />
           )}
@@ -347,7 +390,7 @@ export default function LoginPage() {
         {/* Footer Legal Links */}
         {!needsProfileSetup && !currentUser && (
           <div className="mt-6 text-center text-xs text-slate-400 space-x-2">
-            <span>By signing in, you agree to our</span>
+            <span>By continuing, you agree to our</span>
             <button
               type="button"
               onClick={() =>
@@ -378,6 +421,15 @@ export default function LoginPage() {
           </div>
         )}
       </div>
+
+      {logoutError && (
+        <p
+          role="alert"
+          className="mt-3 rounded-xl border border-rose-500/30 bg-rose-950/50 p-3 text-center text-xs text-rose-200"
+        >
+          {logoutError}
+        </p>
+      )}
 
       {/* Bottom Security Note */}
       <div className="relative z-10 text-[11px] text-slate-400 flex items-center gap-1.5 pt-4">

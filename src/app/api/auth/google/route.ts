@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { OAuth2Client } from 'google-auth-library';
-import { findOrCreateUser } from '@/lib/db';
+import { AuthModeError, findOrCreateUser } from '@/lib/db';
 import { signSessionToken } from '@/lib/crypto';
 import { getDefaultRedirectUrl, setSessionCookie } from '@/lib/session';
 import { GoogleAuthRequest } from '@/lib/types';
@@ -26,6 +26,14 @@ export async function POST(req: NextRequest) {
     const client = new OAuth2Client(googleClientId);
     const body: GoogleAuthRequest = await req.json();
     const { credential } = body;
+    const mode = body.mode ?? 'signup';
+
+    if (mode !== 'login' && mode !== 'signup') {
+      return NextResponse.json(
+        { success: false, message: 'Choose Log in or Sign up to continue.' },
+        { status: 400 }
+      );
+    }
 
     if (!credential || typeof credential !== 'string') {
       return NextResponse.json(
@@ -58,6 +66,7 @@ export async function POST(req: NextRequest) {
       name,
       avatar: picture,
       authMethod: 'google',
+      mode,
     });
 
     const token = await signSessionToken(user);
@@ -73,6 +82,12 @@ export async function POST(req: NextRequest) {
 
     return response;
   } catch (err: unknown) {
+    if (err instanceof AuthModeError) {
+      return NextResponse.json(
+        { success: false, message: err.message },
+        { status: 409 }
+      );
+    }
     console.error('Error verifying Google Auth:', err);
     return NextResponse.json(
       {

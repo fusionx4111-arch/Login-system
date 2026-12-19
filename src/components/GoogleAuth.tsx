@@ -2,10 +2,11 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { Loader2, ShieldCheck } from 'lucide-react';
-import { User } from '@/lib/types';
+import { AuthMode, User } from '@/lib/types';
 import { useToast } from './Toast';
 
 interface GoogleAuthProps {
+  mode: AuthMode;
   onSuccess: (user: User, hasDefaultRedirect?: boolean) => void;
 }
 
@@ -38,7 +39,7 @@ declare global {
   }
 }
 
-export default function GoogleAuth({ onSuccess }: GoogleAuthProps) {
+export default function GoogleAuth({ mode, onSuccess }: GoogleAuthProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [googleScriptLoaded, setGoogleScriptLoaded] = useState(false);
   const [isButtonRendered, setIsButtonRendered] = useState(false);
@@ -94,7 +95,7 @@ export default function GoogleAuth({ onSuccess }: GoogleAuthProps) {
           window.google.accounts.id.renderButton(googleBtnContainerRef.current, {
             theme: 'outline',
             size: 'large',
-            text: 'continue_with',
+            text: mode === 'signup' ? 'signup_with' : 'signin_with',
             shape: 'rectangular',
             logo_alignment: 'left',
             width: 384,
@@ -105,7 +106,7 @@ export default function GoogleAuth({ onSuccess }: GoogleAuthProps) {
         console.warn('Google GSI init err:', err);
       }
     }
-  }, [googleScriptLoaded, googleClientId]);
+  }, [googleScriptLoaded, googleClientId, mode]);
 
   const handleVerifyGoogleCredential = async (credential: string) => {
     setIsLoading(true);
@@ -113,7 +114,7 @@ export default function GoogleAuth({ onSuccess }: GoogleAuthProps) {
       const res = await fetch('/api/auth/google', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ credential }),
+        body: JSON.stringify({ credential, mode }),
       });
 
       const data = await res.json();
@@ -180,7 +181,7 @@ export default function GoogleAuth({ onSuccess }: GoogleAuthProps) {
           onClick={handleCustomButtonClick}
           disabled={isLoading}
           className="group relative w-full flex items-center justify-center gap-3 py-3.5 px-4 rounded-xl bg-white hover:bg-slate-50 text-slate-800 font-semibold text-sm border border-slate-200/90 shadow-sm hover:shadow-md transition-all duration-200 active:scale-[0.99] disabled:opacity-60 disabled:pointer-events-none"
-          aria-label="Continue with Google"
+          aria-label={`${mode === 'signup' ? 'Sign up' : 'Log in'} with Google`}
         >
           {isLoading ? (
             <>
@@ -207,7 +208,9 @@ export default function GoogleAuth({ onSuccess }: GoogleAuthProps) {
                   d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.34 0 3.27 2.59 1.25 6.58l4.03 3.15c.95-2.83 3.6-4.98 6.72-4.98z"
                 />
               </svg>
-              <span className="text-slate-800 font-medium tracking-tight">Continue with Google</span>
+              <span className="text-slate-800 font-medium tracking-tight">
+                {mode === 'signup' ? 'Sign up with Google' : 'Log in with Google'}
+              </span>
             </>
           )}
         </button>

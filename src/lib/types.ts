@@ -1,4 +1,5 @@
 export type AuthMethod = 'phone' | 'email' | 'google';
+export type AuthMode = 'login' | 'signup';
 
 export interface User {
   id: string;
@@ -24,6 +25,19 @@ export interface CompleteProfileRequest {
   bio?: string;
   course?: string;
   examTarget?: string;
+}
+
+export interface StudentProfileInput {
+  displayName: string;
+  targetExam: string;
+  school: string;
+  targetScore: string;
+  dailyGoal: number;
+  focusSubjects: string;
+}
+
+export interface StudentProfile extends StudentProfileInput {
+  updatedAt: string;
 }
 
 export interface StoredOtp {
@@ -62,11 +76,13 @@ export interface VerifyOtpRequest {
   type: 'phone' | 'email';
   identifier: string;
   otp: string;
+  mode?: AuthMode;
   name?: string;
 }
 
 export interface GoogleAuthRequest {
   credential?: string; // ID token from Google Identity Services
+  mode?: AuthMode;
 }
 
 export interface AuthResponse {

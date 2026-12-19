@@ -1,0 +1,14 @@
+{
+	"folders": [
+		{
+			"path": "D:/projects/pyqpoints0.0.1 - Copy"
+		},
+		{
+			"path": "."
+		}
+	],
+	"settings": {
+		"python-envs.defaultEnvManager": "ms-python.python:system",
+		"git.ignoreLimitWarning": true
+	}
+}

@@ -3,22 +3,26 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { ArrowLeft, RefreshCw, Shield, AlertCircle, CheckCircle2, Clock, Sparkles } from 'lucide-react';
 import OtpInput from './OtpInput';
-import { User } from '@/lib/types';
+import { AuthMode, User } from '@/lib/types';
 import { useToast } from './Toast';
 
 interface OtpVerificationProps {
   type: 'phone' | 'email';
   identifier: string;
+  mode: AuthMode;
   initialCountdown?: number;
   onBack: () => void;
+  onModeChange: (mode: AuthMode) => void;
   onSuccess: (user: User, hasDefaultRedirect?: boolean) => void;
 }
 
 export default function OtpVerification({
   type,
   identifier,
+  mode,
   initialCountdown = 30,
   onBack,
+  onModeChange,
   onSuccess,
 }: OtpVerificationProps) {
   const [otp, setOtp] = useState('');
@@ -74,6 +78,7 @@ export default function OtpVerification({
             type,
             identifier,
             otp: targetOtp,
+            mode,
           }),
         });
 
@@ -111,7 +116,7 @@ export default function OtpVerification({
         setIsVerifying(false);
       }
     },
-    [otp, type, identifier, onSuccess, toast]
+    [otp, type, identifier, mode, onSuccess, toast]
   );
 
   const handleResendOtp = async () => {
@@ -180,13 +185,35 @@ export default function OtpVerification({
           className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-white transition-colors"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Change {type === 'phone' ? 'Phone Number' : 'Email'}</span>
+          <span>Change account or {type === 'phone' ? 'phone' : 'email'}</span>
         </button>
 
         <div className="flex items-center gap-1 text-[11px] font-medium text-emerald-400 bg-emerald-950/60 border border-emerald-500/30 px-2.5 py-0.5 rounded-full">
           <Shield className="w-3 h-3" />
           <span>256-bit Encrypted</span>
         </div>
+      </div>
+
+      <div
+        className="grid grid-cols-2 p-1 bg-slate-950/70 border border-slate-800/80 rounded-xl"
+        role="group"
+        aria-label="Choose login or sign up"
+      >
+        {(['login', 'signup'] as const).map((nextMode) => (
+          <button
+            key={nextMode}
+            type="button"
+            aria-pressed={mode === nextMode}
+            onClick={() => onModeChange(nextMode)}
+            className={`py-2 px-3 rounded-lg text-xs font-semibold transition-all ${
+              mode === nextMode
+                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            {nextMode === 'login' ? 'Log in' : 'Sign up'}
+          </button>
+        ))}
       </div>
 
       {/* Recipient instructions */}
@@ -251,7 +278,7 @@ export default function OtpVerification({
         ) : (
           <>
             <CheckCircle2 className="w-4 h-4" />
-            <span>Verify & Sign In</span>
+            <span>{mode === 'signup' ? 'Verify & Create Account' : 'Verify & Log In'}</span>
           </>
         )}
       </button>
